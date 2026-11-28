@@ -23,6 +23,7 @@ test('group chances enumerate mutually exclusive positions and count any top-thr
     near(s.win,.5);near(s.second,.5);near(s.third,.5);near(s.averageWin,.25)
     near(s.baselineWin,.5);near(s.relativeWin,1)
     near(s.anyTop3,1) // sum of individual top-three rates would incorrectly be 1.5.
+    near(s.firstTwo,1/6);near(s.multipleTop3,.5)
     near(s.leaders.reduce((sum,h)=>sum+h.share,0),1)
   }
   assert.equal(JSON.stringify({assessment,grouping}),snapshot)
@@ -33,6 +34,7 @@ test('candidate exclusions do not redistribute probability to other horses and e
   const [a,b]=summarizeGroupProbabilities(grouping,assessment,[1])
   near(a.baselineWin,.25);near(a.relativeWin,1)
   near(a.win,.25);near(a.anyTop3,.75);near(a.averageWin,.25);near(b.win,.5)
+  near(a.firstTwo,0);near(a.multipleTop3,0)
   assert.equal(a.excludedCount,1);assert.equal(a.leaders[0].no,2);near(a.leaders[0].share,1)
   const empty=summarizeGroupProbabilities(grouping,assessment,[1,2])[0]
   assert.equal(empty.status,'held');assert.equal(empty.win,undefined);assert.match(empty.reason,/候補馬がいません/)
@@ -62,6 +64,18 @@ test('two-horse races keep third probability zero and any top-three probability 
   const {assessment,grouping}=fixture([.6,.4])
   const result=summarizeGroupProbabilities(grouping,assessment)[0]
   near(result.win,1);near(result.second,1);near(result.third,0);near(result.anyTop3,1)
+  near(result.firstTwo,1);near(result.multipleTop3,1)
+})
+
+test('multiple entrants are joint events, not products of group position probabilities',()=>{
+  const {assessment,grouping}=fixture([.4,.2,.25,.15])
+  const a=summarizeGroupProbabilities(grouping,assessment)[0]
+  near(a.firstTwo,.4*.2/.6+.2*.4/.8)
+  assert.ok(a.multipleTop3>=a.firstTwo&&a.multipleTop3<=a.anyTop3)
+  assert.ok(Math.abs(a.firstTwo-a.win*a.second)>.01)
+  const alone=groupOdds(grouping.groups.flatMap(g=>g.horses),{1:2,2:10,3:10,4:10})
+  const single=summarizeGroupProbabilities(alone,assessment)[0]
+  near(single.firstTwo,0);near(single.multipleTop3,0)
 })
 
 

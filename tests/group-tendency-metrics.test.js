@@ -52,3 +52,27 @@ test('race filters use explicit metadata and preserve unknown conditions',()=>{
  assert.equal(raceSurface({surfaceCode:'1'}),'芝');assert.equal(raceSurface({surface:'ダート'}),'ダート');assert.equal(raceSurface({}),'情報未取得')
  assert.equal(raceCategory({name:'2歳未勝利'}),'未勝利');assert.equal(raceCategory({name:'2歳新馬'}),'新馬');assert.equal(raceCategory({name:'1勝クラス'}),'その他');assert.equal(raceCategory({}),'情報未取得')
 })
+
+test('calibration separates finishing positions, uses unrounded bin boundaries and shares the pre-race cohort',()=>{
+ const first=row(),late={...first,race:{...race,id:'late'}}
+ const stats=groupTendencyMetrics([first,first,late],{predictions:[prediction],receipts:{pre:at}})
+ assert.equal(stats.calibration.raceCount,1)
+ const win=stats.calibration.positions[0],second=stats.calibration.positions[1],third=stats.calibration.positions[2]
+ assert.equal(win.count,4);assert.equal(second.count,4);assert.equal(third.count,4)
+ assert.equal(win.bins[0].count,1);assert.equal(win.bins[1].count,2);assert.equal(win.bins[2].count,1)
+ assert.equal(win.bins[2].average,.4);assert.equal(win.bins[2].observed,1);assert.equal(win.bins[2].raceCount,1)
+ assert.equal(second.bins[1].count,4);assert.equal(second.bins[1].observed,.25)
+ assert.equal(third.bins[1].count,4);assert.equal(third.bins[1].observed,.25)
+ assert.equal(win.bins[3].average,null);assert.equal(win.bins[3].observed,null)
+ assert.equal(stats.ace.count,stats.calibration.raceCount)
+})
+test('calibration handles exact 0 and 100 percent, no results, held results and no qualified record',()=>{
+ const groups=probs.groups.map((g,i)=>({...g,win:i===0?1:0,second:i===1?1:0,third:i===2?1:0}))
+ const record={...prediction,probabilities:{...probs,groups}}
+ const stats=groupTendencyMetrics([row()],{predictions:[record],receipts:{pre:at}})
+ assert.equal(stats.calibration.positions[0].bins[4].average,1);assert.equal(stats.calibration.positions[0].bins[4].actual,1)
+ assert.equal(stats.calibration.positions[0].bins[0].count,3);assert.equal(stats.calibration.positions[0].bins[0].average,0)
+ for(const data of [groupTendencyMetrics([]),groupTendencyMetrics([row()]),groupTendencyMetrics([{...row(),groupResult:{state:'held'}}])]){
+   assert.equal(data.calibration.raceCount,0);assert.ok(data.calibration.positions.every(p=>p.count===0&&p.bins.every(b=>b.observed===null)))
+ }
+})

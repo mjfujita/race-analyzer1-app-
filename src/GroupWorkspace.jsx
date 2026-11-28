@@ -23,6 +23,7 @@ import GroupProbabilitySummary from './GroupProbabilitySummary.jsx'
 import {summarizeGroupProbabilities} from './groupProbabilities.js'
 import {displayGroups,matchingGroupPreference} from './groupDisplay.js'
 import GroupSelectionProbability from './GroupSelectionProbability.jsx'
+import GroupAdjustmentComparison from './GroupAdjustmentComparison.jsx'
 
 const yen = n => `${n.toLocaleString('ja-JP')}円`
 const betLabel = t => `${t.type} ${t.numbers.join(t.type === '3連複' ? '−' : '→')}`
@@ -97,6 +98,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   const [note,setNote] = useState(''), [selectedId,setSelectedId] = useState('')
   const [composerSource,setComposerSource] = useState(null)
   const [quickType,setQuickType]=useState('3連単'),[quickChoice,setQuickChoice]=useState(null)
+  const [adjustment,setAdjustment]=useState(null)
   const composerHeading=useRef(null)
   useEffect(()=>{if(composerSource){composerHeading.current?.focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'})}},[composerSource])
   const recordsHeading = useRef(null)
@@ -137,6 +139,11 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   const quickBasis=JSON.stringify([current?.id,current?.odds,grouping?.boundaries,excluded])
   const quickSlots=quickChoice?.basis===quickBasis?quickChoice.slots:[[],[],[]]
   const quickTickets=grouping?formationTickets(grouping,quickSlots,quickType,excluded):[]
+  const adjustmentBasis=JSON.stringify([current?.id,current?.odds,field.map(h=>[h.no,Boolean(h.cancelled)])])
+  const activeAdjustment=adjustment?.basis===adjustmentBasis?adjustment:null
+  const adjustmentSlots=quickSlots.some(s=>s.length)?quickSlots:activeAdjustment?.slots??quickSlots
+  function adjustmentInput(slots=quickSlots){return {basis:adjustmentBasis,grouping:JSON.parse(JSON.stringify(grouping)),excluded:[...excluded],slots:slots.map(s=>[...s]),type:quickType}}
+  function rememberBeforeAdjustment(){if(grouping)setAdjustment(old=>old?.basis===adjustmentBasis?old:adjustmentInput())}
   const groupProbabilities=useMemo(()=>summarizeGroupProbabilities(grouping,ace,excluded),[grouping,ace,excluded])
   useEffect(()=>{
     if(current&&grouping)onGroupDisplayChange?.({raceId:String(race.id),raceDate:race.raceDate,snapshotId:current.id,
@@ -206,6 +213,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   }
   function changeObservation(id) {
     classificationTouched.current=true
+    setAdjustment(null)
     setSnapshotId(id===data.history[0]?.id?'':id); setBoundaries(null); setSlotChoice(null); setOverrides({}); setQuoteText(''); setQuoteObservedAt(''); setQuoteRetrievedAt(null)
   }
   function openHorse(no,event){
@@ -257,17 +265,18 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     {composerSource&&<><div ref={composerHeading} tabIndex={-1}><PersonalGroupComposer source={composerSource} disabled={Boolean(data.error) || field.some(h=>h.cancelled)} busy={journal.busy} onSave={savePersonal} /></div><div><button className="rca-secondary" disabled={busy} onClick={()=>setComposerSource(null)}>入力をやめて戻る</button></div></>}
     {!personalOnly && !composerSource && <><section className="rca-panel"><h2>１ · 単勝オッズでグループを作る</h2><div className="rca-group-controls">
       <label>観測時点<select className={control} value={current?.id ?? ''} onChange={e => changeObservation(e.target.value)}>{observations.map(s => <option key={s.id} value={s.id}>{formatRaceTime(s.observedAt)} · 取得 {formatRaceTime(s.retrievedAt)}</option>)}</select></label>
-      <label>自動で区切る倍率<input className={control} type="number" min="1.1" max="5" step="0.1" value={threshold} onChange={e => { classificationTouched.current=true;setThreshold(e.target.value); setBoundaries(null); setSlotChoice(null); setOverrides({}) }} /></label>
-      <button className="rca-secondary" onClick={() => { classificationTouched.current=true;setBoundaries(null); setSlotChoice(null); setOverrides({}) }}>自動案に戻す</button>
+      <label>自動で区切る倍率<input className={control} type="number" min="1.1" max="5" step="0.1" value={threshold} onChange={e => { rememberBeforeAdjustment();classificationTouched.current=true;setThreshold(e.target.value); setBoundaries(null); setSlotChoice(null); setOverrides({}) }} /></label>
+      <button className="rca-secondary" onClick={() => { rememberBeforeAdjustment();classificationTouched.current=true;setBoundaries(null); setSlotChoice(null); setOverrides({}) }}>自動案に戻す</button>
     </div>
     {current&&current.id!==data.history[0]?.id&&<div role="status" className="rca-notice">新しい観測があります。<button className="rca-secondary ml-2" onClick={()=>changeObservation(data.history[0].id)}>最新の観測を表示</button></div>}
     {current&&!timing.eligible&&<span className="rca-pill">過去検証</span>}
     {!current&&<p className="rca-notice">実オッズの取得待ちです。</p>}
       {analysis.error && <p role="alert" className="rca-error">{analysis.error}</p>}
       {grouping&&<>{ace.error&&<p role="alert" className="rca-error">予想指標を表示できません。{ace.error}</p>}
-      <div className="rca-group-controls"><label>カードから追加する券種<select className={control} value={quickType} onChange={e=>{setQuickType(e.target.value);setQuickChoice(null)}}>{['馬単','3連単','3連複'].map(type=><option key={type}>{type}</option>)}</select></label></div>
+      <div className="rca-group-controls"><label>カードから追加する券種<select className={control} value={quickType} onChange={e=>{setQuickType(e.target.value);setQuickChoice(null);setAdjustment(null)}}>{['馬単','3連単','3連複'].map(type=><option key={type}>{type}</option>)}</select></label></div>
       <details className="rca-probability-method"><summary>グループの確率はどう計算する？</summary><p>まず全出走馬の推定勝率を計算し、その後で選んだグループに合計します。例：20%・12%・8%の3頭なら、その群の1着確率は40%です。区切りを変えても各馬の勝率は変わりません。</p><p>各馬の基本スコアは出走前IDMを使い、指数関数で正の重みにして全頭の合計が100%になるようにします。条件・市場・校正のモデルは、学習時点と利用条件を満たすものだけ適用します。パドックや調教を表示していても、必ず確率に加点するわけではありません。</p><p>2着・3着は、先に入着した馬を除いた残りの重みで全着順を計算し、各群に合計します。1頭以上が3着以内の確率は、複数頭が入っても1回だけ数えます。これは着順モデルの未校正の試算で、実際の発生確率が検証済みという意味ではありません。</p></details>
       <div className="rca-group-cards rca-group-prediction-cards">{grouping.groups.map(g=><GroupPredictionCard key={g.label} group={g} summary={groupProbabilities.find(s=>s.label===g.label)} assessments={ace.rows} returnUsable={ace.current?.id===current?.id} onOpen={openHorse} type={quickType} slots={quickSlots} ticketCount={quickTickets.length} onReview={()=>startPersonal({type:quickType,slots:quickSlots})} disabled={disabled||loading} onToggle={(position,label)=>setQuickChoice({basis:quickBasis,slots:quickSlots.map((slot,i)=>i===position?toggle(slot,label):slot)})} />)}</div>
+      {activeAdjustment&&<GroupAdjustmentComparison before={activeAdjustment} grouping={grouping} assessment={ace} excluded={excluded} slots={adjustmentSlots} type={quickType} onReset={()=>setAdjustment(adjustmentInput(adjustmentSlots))} onClose={()=>setAdjustment(null)}/>}
       <section className="rca-card-prediction" aria-label="カードから選択した予想"><h3>予想に追加したグループ</h3><GroupSelectionNumbers grouping={grouping} slots={quickSlots} type={quickType} excluded={excluded} /><GroupSelectionProbability grouping={grouping} assessment={ace} slots={quickSlots} type={quickType} excluded={excluded}/><div className="flex flex-wrap gap-3"><button type="button" className="rca-primary" disabled={disabled||loading||!quickTickets.length} onClick={()=>startPersonal({type:quickType,slots:quickSlots})}>選択した内容で予想を入力</button><button type="button" className="rca-secondary" onClick={()=>setQuickChoice(null)}>選択を解除</button></div></section>
       {!grouping.complete && <p role="alert" className="rca-error">オッズ未取得：{grouping.missing.join('・')}番。全頭が揃うまで保存を保留します。</p>}
       <section className="rca-registration-panel" aria-label="グループの独立登録"><h3>結果に使うグループを登録</h3><p>全出走馬の所属を保存します。1〜3着の予想・買い目の登録とは別です。</p>
@@ -278,10 +287,10 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
         {registered&&<RegisteredGroupSummary registration={registered} history={journal.registrations.filter(r=>r.race.id===String(race.id))}/>}
       </section>
       <h3 className="mt-6">グループをカスタマイズ</h3><div className="overflow-x-auto"><table className="rca-list-table rca-group-customize" aria-label="グループのカスタマイズ"><colgroup><col className="rca-cut-column"/><col/><col className="rca-odds-column"/><col className="rca-include-column"/></colgroup><thead><tr>{['区切り','群・馬番・馬名','単勝','候補'].map(t => <th key={t}>{t}</th>)}</tr></thead><tbody>{grouping.groups.flatMap(g => g.horses).map((h,i,rows) => <tr key={h.no}>
-        <td><input type="checkbox" aria-label={`${h.no}番の前で区切る`} disabled={i === 0 || h.odds === rows[i-1]?.odds} checked={grouping.boundaries.includes(h.no)} onChange={() => { classificationTouched.current=true;setBoundaries(toggle(grouping.boundaries,h.no)); setSlotChoice(null); setOverrides({}) }} /></td>
+        <td><input type="checkbox" aria-label={`${h.no}番の前で区切る`} disabled={i === 0 || h.odds === rows[i-1]?.odds} checked={grouping.boundaries.includes(h.no)} onChange={() => { rememberBeforeAdjustment();classificationTouched.current=true;setBoundaries(toggle(grouping.boundaries,h.no)); setSlotChoice(null); setOverrides({}) }} /></td>
         <th scope="row"><span className="rca-pill">{grouping.membership[h.no]}</span> <button type="button" className="rca-horse-name" aria-label={`${h.no}番 ${h.name}の詳細`} onClick={event=>openHorse(h.no,event)}>{h.no} {h.name}</button></th>
         <td>{h.odds.toFixed(1)}倍</td>
-        <td><input type="checkbox" aria-label={`${h.no}番を候補に含める`} checked={!excluded.includes(h.no)} onChange={() => { setExcluded(toggle(excluded,h.no)); setOverrides({}) }} /></td>
+        <td><input type="checkbox" aria-label={`${h.no}番を候補に含める`} checked={!excluded.includes(h.no)} onChange={() => { rememberBeforeAdjustment();setExcluded(toggle(excluded,h.no)); setOverrides({}) }} /></td>
       </tr>)}</tbody></table></div></>}
     </section>
     {grouping && <details className="rca-panel"><summary>以前の配分・購入記録機能</summary><h2>２ · 着順パターンと券種を比較する</h2><p className="rca-muted">初期選択は比較用です。システムが有利な着順を推奨したものではありません。</p>

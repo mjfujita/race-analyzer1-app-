@@ -177,6 +177,17 @@ button:disabled { cursor: not-allowed; }
 .rca-group-probability .rca-group-contribution strong { display:inline; font-size:13px; margin:0; }
 .rca-group-compact-strength { font-size:13px; line-height:1.8; overflow-wrap:anywhere; }
 .rca-group-probability .rca-group-compact-strength strong { display:inline; font-size:13px; margin:0; }
+.rca-group-multiple { font-size:12px; line-height:1.8; padding:10px 0; border-bottom:1px solid #dce7ef; }
+.rca-group-probability .rca-group-multiple strong { display:inline; font-size:13px; margin:0; }
+.rca-adjustment-comparison { min-width:0; margin:16px 0; padding:14px; border:1px solid #cfe3f2; border-radius:12px; }
+.rca-adjustment-comparison h3,.rca-adjustment-comparison h4 { font-weight:750; margin-bottom:8px; }
+.rca-adjustment-selections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:12px 0; }
+.rca-adjustment-selections>div { min-width:0; padding:10px; background:#f0f7fc; border-radius:8px; overflow-wrap:anywhere; }
+.rca-adjustment-comparison .rca-adjustment-table,.rca-calibration-table { width:100%; min-width:0; table-layout:fixed; }
+.rca-adjustment-comparison .rca-adjustment-table th,.rca-adjustment-comparison .rca-adjustment-table td,.rca-calibration-table th,.rca-calibration-table td { padding:10px 5px; overflow-wrap:anywhere; font-size:12px; }
+.rca-adjustment-table th:first-child { width:12%; }
+.rca-calibration-table th:first-child { width:24%; }
+.rca-calibration-range { white-space:nowrap; font-size:11px; }
 .rca-selection-probability,.rca-prediction-diagnosis { min-width:0; margin:16px 0; padding:14px; border:1px solid #cfe3f2; border-radius:12px; background:#f0f7fc; }
 .rca-selection-probability h3,.rca-prediction-diagnosis h3,.rca-classification-comparison h3 { font-size:15px; font-weight:750; margin-bottom:10px; }
 .rca-prediction-diagnosis li { margin:6px 0; overflow-wrap:anywhere; }

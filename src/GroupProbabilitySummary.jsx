@@ -9,6 +9,7 @@ export default function GroupProbabilitySummary({summary,onOpen,mode='full'}) {
     {summary.status!=='ready'?<p className="rca-notice">判定保留：{summary.reason}</p>:<>
       {mode!=='overview'&&<><dl className="rca-group-probability-metrics rca-group-strength-metrics" aria-label="頭数を考慮した比較"><div><dt>1頭あたりの平均勝率</dt><dd>{pct(summary.averageWin)}</dd></div><div><dt>頭数だけの基準に対して</dt><dd>{summary.relativeWin.toFixed(2)}倍</dd></div></dl><p className="rca-muted">全馬が同じ強さなら、この群の勝率は {pct(summary.baselineWin)}。1.00倍が基準です。回収率・的中の保証ではありません。</p></>}
       {mode!=='details'&&overview}
+      {mode!=='details'&&Number.isFinite(summary.firstTwo)&&Number.isFinite(summary.multipleTop3)&&<div className="rca-group-multiple" aria-label={`${summary.label}群から複数頭の入着`}><p>同じ群が1・2着：<strong>{pct(summary.firstTwo)}</strong></p><p>同じ群から2頭以上が3着以内：<strong>{pct(summary.multipleTop3)}</strong></p></div>}
       {mode==='overview'&&<p className="rca-group-compact-strength">1頭平均勝率 <strong>{pct(summary.averageWin)}</strong>{summary.leaders?.[0]&&<><br/>中心馬 <strong>{summary.leaders[0].no}番 {summary.leaders[0].name}</strong> · 群の勝率への寄与 <strong>{pct(summary.leaders[0].share)}</strong></>}</p>}
       {mode!=='overview'&&<><p className="rca-group-contribution"><strong>中心馬 {summary.leaders[0].no}番 {summary.leaders[0].name}</strong><br/>この馬が群の勝率の {pct(summary.leaders[0].share)} を占めます。</p>
         <details className="rca-group-contributors"><summary>各馬の勝率と寄与を見る（{summary.count}頭）</summary><ul>{summary.leaders.map(h=><li key={h.no}>

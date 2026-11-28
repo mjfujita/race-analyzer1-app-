@@ -1,4 +1,5 @@
 import {groupTendencyMetrics} from './groupTendencyMetrics.js'
+import GroupProbabilityCalibration from './GroupProbabilityCalibration.jsx'
 const percent=p=>`${(p*100).toFixed(1)}%`
 const difference=n=>{const rounded=Math.round(n*10)/10;return `${rounded>0?'+':''}${rounded.toFixed(1)}回`}
 function Combinations({title,rows,total}){
@@ -19,6 +20,7 @@ export default function GroupTendencyMetrics({rows,registrations,predictions,rec
       {stats.ace.excluded.length>0&&<details><summary>比較対象外 {stats.ace.total-stats.ace.count}レースの内訳</summary>{stats.ace.excluded.map(r=><p key={r.reason}>{r.reason}：{r.count}レース</p>)}</details>}
       <p className="rca-muted">ACE想定は保存時のモデル試算です。差は、この対象レースでの実績との比較です。</p>
     </section>
+    <GroupProbabilityCalibration calibration={stats.calibration}/>
     <h3>よく出たグループの組み合わせ</h3><div className="rca-combination-grid"><Combinations title="1・2着の組み合わせ（着順あり）" rows={stats.pairs} total={stats.count}/><Combinations title="1〜3着の組み合わせ（着順あり）" rows={stats.triples} total={stats.count}/></div>
   </>
 }

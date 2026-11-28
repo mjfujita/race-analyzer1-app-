@@ -27,7 +27,7 @@ export function createPrediction(input,createdAt=new Date().toISOString(),id=cry
   const probabilities=input.probabilities??{groups:[],horses:[],asOf:null}
   if(!Array.isArray(probabilities.groups)||!Array.isArray(probabilities.horses)||probabilities.groups.length>18||probabilities.horses.length>18
     ||probabilities.asOf!==null&&(!validTimestamp(probabilities.asOf)||Date.parse(probabilities.asOf)>Date.parse(createdAt)))fail('確率の参照時点を確認してください。')
-  for(const row of [...probabilities.groups,...probabilities.horses])for(const key of ['win','second','third','top3','anyTop3'])if(row[key]!=null&&(!Number.isFinite(row[key])||row[key]<0||row[key]>1))fail('確率の形式が不正です。')
+  for(const row of [...probabilities.groups,...probabilities.horses])for(const key of ['win','second','third','top3','anyTop3','firstTwo','multipleTop3'])if(row[key]!=null&&(!Number.isFinite(row[key])||row[key]<0||row[key]>1))fail('確率の形式が不正です。')
   if(typeof(input.note??'')!=='string'||(input.note??'').length>3500||!['formation','box','flow'].includes(input.method??'formation'))fail('買い方・メモを確認してください。')
   return clone({schemaVersion:1,kind:'selection',id,createdAt,race:{id:String(race.id),raceDate:journalDate(race),name:race.name??'',place:race.place??'',raceNo:race.raceNo??null,postTime:race.postTime},
     field:field.map(h=>({no:h.no,name:h.name})),snapshot:{id:snapshot.id,kind:snapshot.kind,raceId:String(race.id),raceDate:journalDate(race),observedAt:snapshot.observedAt,retrievedAt:snapshot.retrievedAt,odds:snapshot.odds},

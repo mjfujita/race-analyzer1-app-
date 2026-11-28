@@ -58,6 +58,21 @@ export function groupTendencyMetrics(rows,sources={}){
       const stats=aceGroups.get(p.label);positions.forEach((key,i)=>{stats.expected[i]+=p[key];if(row.groupResult.groups[i]===p.label)stats.actual[i]++})
     }
   }
-  return {count:n,groups:summary,pairs:combinations(pair),triples:combinations(triple),ace:{count:comparable.length,total:n,excluded:[...excluded].map(([reason,count])=>({reason,count})),
+  return {count:n,groups:summary,pairs:combinations(pair),triples:combinations(triple),calibration:probabilityCalibration(comparable),ace:{count:comparable.length,total:n,excluded:[...excluded].map(([reason,count])=>({reason,count})),
     groups:[...aceGroups.values()].sort((a,b)=>a.label.localeCompare(b.label)).map(g=>({...g,differences:g.actual.map((value,i)=>value-g.expected[i])}))}}
+}
+
+// Each position is a separate event. The cohort is identical to the protected
+// expected-count comparison above; no future models, backfilled records or new fitting.
+function probabilityCalibration(comparable){
+  return {raceCount:comparable.length,positions:positions.map((key,position)=>{
+    const bins=Array.from({length:5},(_,i)=>({lower:i/5,upper:(i+1)/5,count:0,expected:0,actual:0,races:new Set()}))
+    for(const {row,record} of comparable)for(const p of record.probabilities.groups){
+      const bin=bins[Math.min(4,Math.floor(p[key]*5))]
+      bin.count++;bin.expected+=p[key];bin.actual+=Number(row.groupResult.groups[position]===p.label)
+      bin.races.add(`${journalDate(row.race)}:${row.race.id}`)
+    }
+    return {position:position+1,count:bins.reduce((sum,b)=>sum+b.count,0),bins:bins.map(({races,...b})=>({...b,raceCount:races.size,
+      average:b.count?b.expected/b.count:null,observed:b.count?b.actual/b.count:null,gap:b.count?(b.actual-b.expected)/b.count:null}))}
+  })}
 }
