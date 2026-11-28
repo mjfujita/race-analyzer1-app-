@@ -22,6 +22,7 @@ import GroupSelectionNumbers from './GroupSelectionNumbers.jsx'
 import GroupProbabilitySummary from './GroupProbabilitySummary.jsx'
 import {summarizeGroupProbabilities} from './groupProbabilities.js'
 import {displayGroups,matchingGroupPreference} from './groupDisplay.js'
+import GroupSelectionProbability from './GroupSelectionProbability.jsx'
 
 const yen = n => `${n.toLocaleString('ja-JP')}円`
 const betLabel = t => `${t.type} ${t.numbers.join(t.type === '3連複' ? '−' : '→')}`
@@ -265,8 +266,9 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
       {analysis.error && <p role="alert" className="rca-error">{analysis.error}</p>}
       {grouping&&<>{ace.error&&<p role="alert" className="rca-error">予想指標を表示できません。{ace.error}</p>}
       <div className="rca-group-controls"><label>カードから追加する券種<select className={control} value={quickType} onChange={e=>{setQuickType(e.target.value);setQuickChoice(null)}}>{['馬単','3連単','3連複'].map(type=><option key={type}>{type}</option>)}</select></label></div>
+      <details className="rca-probability-method"><summary>グループの確率はどう計算する？</summary><p>まず全出走馬の推定勝率を計算し、その後で選んだグループに合計します。例：20%・12%・8%の3頭なら、その群の1着確率は40%です。区切りを変えても各馬の勝率は変わりません。</p><p>各馬の基本スコアは出走前IDMを使い、指数関数で正の重みにして全頭の合計が100%になるようにします。条件・市場・校正のモデルは、学習時点と利用条件を満たすものだけ適用します。パドックや調教を表示していても、必ず確率に加点するわけではありません。</p><p>2着・3着は、先に入着した馬を除いた残りの重みで全着順を計算し、各群に合計します。1頭以上が3着以内の確率は、複数頭が入っても1回だけ数えます。これは着順モデルの未校正の試算で、実際の発生確率が検証済みという意味ではありません。</p></details>
       <div className="rca-group-cards rca-group-prediction-cards">{grouping.groups.map(g=><GroupPredictionCard key={g.label} group={g} summary={groupProbabilities.find(s=>s.label===g.label)} assessments={ace.rows} returnUsable={ace.current?.id===current?.id} onOpen={openHorse} type={quickType} slots={quickSlots} ticketCount={quickTickets.length} onReview={()=>startPersonal({type:quickType,slots:quickSlots})} disabled={disabled||loading} onToggle={(position,label)=>setQuickChoice({basis:quickBasis,slots:quickSlots.map((slot,i)=>i===position?toggle(slot,label):slot)})} />)}</div>
-      <section className="rca-card-prediction" aria-label="カードから選択した予想"><h3>予想に追加したグループ</h3><GroupSelectionNumbers grouping={grouping} slots={quickSlots} type={quickType} excluded={excluded} /><p aria-live="polite">{quickTickets.length}点</p><div className="flex flex-wrap gap-3"><button type="button" className="rca-primary" disabled={disabled||loading||!quickTickets.length} onClick={()=>startPersonal({type:quickType,slots:quickSlots})}>選択した内容で予想を入力</button><button type="button" className="rca-secondary" onClick={()=>setQuickChoice(null)}>選択を解除</button></div></section>
+      <section className="rca-card-prediction" aria-label="カードから選択した予想"><h3>予想に追加したグループ</h3><GroupSelectionNumbers grouping={grouping} slots={quickSlots} type={quickType} excluded={excluded} /><GroupSelectionProbability grouping={grouping} assessment={ace} slots={quickSlots} type={quickType} excluded={excluded}/><div className="flex flex-wrap gap-3"><button type="button" className="rca-primary" disabled={disabled||loading||!quickTickets.length} onClick={()=>startPersonal({type:quickType,slots:quickSlots})}>選択した内容で予想を入力</button><button type="button" className="rca-secondary" onClick={()=>setQuickChoice(null)}>選択を解除</button></div></section>
       {!grouping.complete && <p role="alert" className="rca-error">オッズ未取得：{grouping.missing.join('・')}番。全頭が揃うまで保存を保留します。</p>}
       <section className="rca-registration-panel" aria-label="グループの独立登録"><h3>結果に使うグループを登録</h3><p>全出走馬の所属を保存します。1〜3着の予想・買い目の登録とは別です。</p>
         {field.some(h=>h.cancelled)&&<p>取消：{field.filter(h=>h.cancelled).map(h=>`${h.no}番 ${h.name}`).join('・')}。取消馬を除く{field.filter(h=>!h.cancelled).length}頭のグループを登録します。</p>}

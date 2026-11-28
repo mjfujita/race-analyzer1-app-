@@ -2,6 +2,7 @@ import {setBrowserValue} from './browserStorage.js'
 import {groupOdds,formationTickets,compareGroupPlans} from './groupAnalysis.js'
 import {ticketKey} from './portfolio.js'
 import {raceDateISO,raceTimestamp,validTimestamp} from './raceTime.js'
+import {predictionDiagnosis} from './groupSelectionReview.js'
 
 const clone=v=>JSON.parse(JSON.stringify(v))
 const fail=message=>{throw new Error(message)}
@@ -97,6 +98,7 @@ export function reviewPrediction(plan,result){
   const resultGroups=ready?result.numbers.map(no=>plan.grouping.membership[no]):null
   const hit=ready?plan.tickets.some(t=>t.key===ticketKey(plan.type,plan.type==='馬単'?result.numbers.slice(0,2):result.numbers)):null
   return {positions,pattern,resultGroups,hit,payout:ready?result.payouts.find(p=>p.type===plan.type)?.per100??null:null,
+    diagnosis:predictionDiagnosis(plan,result),
     uniqueHorses:new Set(plan.tickets.flatMap(t=>t.numbers)).size,pointCount:plan.tickets.length,state:!result?'pending':ready?'ready':'held'}
 }
 export function legacyPrediction(plan){

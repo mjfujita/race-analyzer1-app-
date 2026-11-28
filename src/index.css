@@ -175,6 +175,15 @@ button:disabled { cursor: not-allowed; }
 .rca-personal-group-probabilities { margin:12px 0; }
 
 .rca-group-probability .rca-group-contribution strong { display:inline; font-size:13px; margin:0; }
+.rca-group-compact-strength { font-size:13px; line-height:1.8; overflow-wrap:anywhere; }
+.rca-group-probability .rca-group-compact-strength strong { display:inline; font-size:13px; margin:0; }
+.rca-selection-probability,.rca-prediction-diagnosis { min-width:0; margin:16px 0; padding:14px; border:1px solid #cfe3f2; border-radius:12px; background:#f0f7fc; }
+.rca-selection-probability h3,.rca-prediction-diagnosis h3,.rca-classification-comparison h3 { font-size:15px; font-weight:750; margin-bottom:10px; }
+.rca-prediction-diagnosis li { margin:6px 0; overflow-wrap:anywhere; }
+.rca-probability-method,.rca-classification-comparison { margin:16px 0; min-width:0; }
+.rca-probability-method p,.rca-classification-comparison p { font-size:13px; line-height:1.8; margin:10px 0; }
+.rca-classification-comparison .rca-list-table { width:100%; min-width:0; table-layout:fixed; }
+.rca-classification-comparison .rca-list-table th,.rca-classification-comparison .rca-list-table td { padding:10px 5px; overflow-wrap:anywhere; }
 
 .rca-group-strength-metrics>div { background:#e4f1fd; border:1px solid #b8d6f0; }
 
