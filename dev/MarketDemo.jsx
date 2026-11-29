@@ -8,7 +8,7 @@ import ForecastReviewPage from '../src/ForecastReviewPage.jsx'
 import FinalForecastPage from '../src/FinalForecastPage.jsx'
 import GroupWorkspace from '../src/GroupWorkspace.jsx'
 import RaceResultsWorkspace from '../src/RaceResultsWorkspace.jsx'
-import {resultDemoRaces,seedRaceResultsFixture} from './raceResultsFixture.js'
+import {resultDemoRaces,seedRaceResultsFixture,seedFullPayoutResultsFixture} from './raceResultsFixture.js'
 import CaptureControls from '../src/CaptureControls.jsx'
 import { oddsStorageKey } from '../src/oddsHistory.js'
 import { syncLedgerToCloud,enrichCloudHorses } from '../src/cloudStore.js'
@@ -28,6 +28,7 @@ if (import.meta.env.MODE === 'phone-review' && !globalThis.crypto.randomUUID) {
   }
 }
 const userId = `synthetic-demo-${state}`
+if(state==='results-payouts-local-review')seedFullPayoutResultsFixture(localStorage,userId)
 if(state==='results-local-review')seedRaceResultsFixture(localStorage,userId)
 if(state==='personal-results-local-review')seedPersonalResultFixture(localStorage,userId)
 const useAssessmentFixture = state.startsWith('ace') || state === 'groups-local-review'
@@ -55,7 +56,7 @@ function Demo() {
         loading={connected ? sync.loading : state === 'review-loading'}
         error={connected ? sync.error : state === 'review-error' ? '同期を完了できませんでした。' : null}
         onRefresh={connected ? refresh : undefined} />}
-      {tab === 'results'&&<RaceResultsWorkspace onOpenGroups={()=>setTab('groups')} {...props} race={selectedResultRace} availableRaces={state==='results-local-review'?resultDemoRaces:sync.data?.availableRaces??[race]} onOpenRace={next=>setSelectedResultRace(next)} onOpenPersonal={()=>setTab('personal')}/>}
+      {tab === 'results'&&<RaceResultsWorkspace onOpenGroups={()=>setTab('groups')} {...props} race={selectedResultRace} availableRaces={['results-local-review','results-payouts-local-review'].includes(state)?resultDemoRaces:sync.data?.availableRaces??[race]} onOpenRace={next=>setSelectedResultRace(next)} onOpenPersonal={()=>setTab('personal')}/>}
       {tab === 'groups' && <GroupWorkspace {...props} onOpenResults={()=>setTab('results')} onOpenPersonal={()=>setTab('personal')} />}{tab === 'personal' && <GroupWorkspace {...props} personalOnly onOpenGroups={()=>setTab('groups')} />}{tab === 'anchors' && <FinalForecastPage {...props} anchorMode />}{tab === 'ability' && <AbilityPage {...props} />}{tab === 'pace' && <PacePage {...props} />}{tab === 'odds' && <WinOddsPage {...props} />}{tab === 'final' && <FinalForecastPage {...props} />}
     </main>
   </div>

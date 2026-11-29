@@ -14,9 +14,10 @@ test('opens with whole-day group tendencies including unpredicted races and keep
  const resultOnly=table.getByRole('row').filter({has:page.getByRole('button',{name:'東京12Rの詳細を開く'})})
  await expect(resultOnly).toContainText('自動・締切前');await expect(resultOnly).toContainText('B群');await expect(resultOnly).toContainText('4番');await expect(resultOnly).toContainText('A群');await expect(resultOnly).toContainText('2番');await expect(resultOnly).toContainText('D群');await expect(resultOnly).toContainText('7番')
  await expect(table.getByRole('row').filter({has:page.getByRole('button',{name:'京都10Rの詳細を開く'})})).toContainText('結果待ち')
- // Summary appears before the whole-day table, without an intervening prediction form.
+ // Race results come first, followed by combinations and finishing-position frequencies.
  const tally=page.getByRole('table',{name:'全レースのグループ別着順回数'})
- expect((await tally.boundingBox()).y).toBeLessThan((await table.boundingBox()).y)
+ expect((await table.boundingBox()).y).toBeLessThan((await page.getByRole('heading',{name:'よく出たグループの組み合わせ',exact:true}).boundingBox()).y)
+ expect((await page.getByRole('heading',{name:'よく出たグループの組み合わせ',exact:true}).boundingBox()).y).toBeLessThan((await tally.boundingBox()).y)
  await expect(tally.getByRole('row').filter({has:page.getByRole('rowheader',{name:'A群',exact:true})})).toContainText('1回')
  await page.setViewportSize({width:1280,height:1000});await page.screenshot({path:'.qa/all-results-desktop.png',fullPage:true})
  await page.setViewportSize({width:390,height:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)

@@ -9,7 +9,7 @@ export function journalPlans(journal,legacy=[]){
 }
 
 // Results use independently registered membership; saved predictions keep their own classification.
-export function racePredictionRows({raceDate,races=[],plans=[],results=[],official=[],registrations=[],automaticGroups=[]}){
+export function racePredictionRows({raceDate,races=[],plans=[],results=[],official=[],registrations=[],automaticGroups=[],resultDetails=[]}){
   const map=new Map()
   for(const race of [...plans.map(p=>p.race),...registrations.map(r=>r.race),...races]){
     if(journalDate(race)!==raceDate)continue
@@ -24,7 +24,7 @@ export function racePredictionRows({raceDate,races=[],plans=[],results=[],offici
     const registration=latestGroupRegistration(registrations.filter(r=>r.race.raceDate===raceDate),race.id)
     const automatic=automaticGroups.find(g=>g.race.id===race.id&&g.race.raceDate===raceDate)??null
     const groupBasis=registration??automatic
-    return {race,plans:saved,plan,result,registration,automatic,groupBasis,groupResult:reviewRegisteredGroups(groupBasis,result),view:plan?reviewPrediction(plan,result):null}
+    return {race,details:resultDetails.find(d=>d.raceId===race.id&&d.raceDate===raceDate)??null,plans:saved,plan,result,registration,automatic,groupBasis,groupResult:reviewRegisteredGroups(groupBasis,result),view:plan?reviewPrediction(plan,result):null}
   }).sort((a,b)=>(Date.parse(raceTimestamp(a.race,a.race.postTime))||Infinity)-(Date.parse(raceTimestamp(b.race,b.race.postTime))||Infinity)||raceResultName(a.race).localeCompare(raceResultName(b.race),'ja',{numeric:true}))
 }
 export function raceGroupTally(rows){
