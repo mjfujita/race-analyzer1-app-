@@ -21,7 +21,7 @@ import PersonalPredictionReview from './PersonalPredictionReview.jsx'
 import GroupSelectionNumbers from './GroupSelectionNumbers.jsx'
 import GroupProbabilitySummary from './GroupProbabilitySummary.jsx'
 import {summarizeGroupProbabilities} from './groupProbabilities.js'
-import {displayGroups,matchingGroupPreference} from './groupDisplay.js'
+import {displayGroups,matchingGroupPreference,fixedGroupBasis,fixedGroups} from './groupDisplay.js'
 import GroupSelectionProbability from './GroupSelectionProbability.jsx'
 import GroupAdjustmentComparison from './GroupAdjustmentComparison.jsx'
 
@@ -67,10 +67,10 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     const config=matchingGroupPreference(race,groupDisplay)
     let registration=null
     try{registration=latestGroupRegistration(readGroupRegistrations(localStorage,userId,journalDate(race)),race.id)}catch{/* The journal hook reports corrupt registration storage. */}
-    if(!config&&registration)return {snapshotId:registration.snapshot.id,threshold:registration.grouping.threshold,boundaries:registration.grouping.manual?registration.grouping.boundaries:null,excluded:[],registration,hasPreference:false}
+    if(registration)return {snapshotId:config?.followLatest?'':config?.snapshotId??registration.snapshot.id,threshold:registration.grouping.threshold,boundaries:registration.grouping.manual?registration.grouping.boundaries:null,excluded:config?.excluded??[],registration,fixedBasis:{snapshot:registration.snapshot,field:registration.field}}
     const snapshot=(!config?.followLatest&&data.history.find(s=>s.id===config?.snapshotId))||data.history[0]
     const grouping=displayGroups({race,field:horses,snapshot,preference:config})
-    return {hasPreference:Boolean(config),registration,snapshotId:config&&!config.followLatest&&snapshot?.id===config.snapshotId?config.snapshotId:'',threshold:grouping.threshold,
+    return {fixedBasis:fixedGroupBasis(race,config?.classification),registration,snapshotId:config&&!config.followLatest&&snapshot?.id===config.snapshotId?config.snapshotId:'',threshold:grouping.threshold,
       boundaries:grouping.manual?grouping.boundaries:null,excluded:Array.isArray(config?.excluded)?config.excluded.filter(no=>horses.some(h=>Number(h.no)===no)):[]}
   })
   const [ledger,setLedger] = useState(data.ledger)
@@ -90,6 +90,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     setReceipts(old => ({ ...old,...next.cloud?.groupReceipts,...syncedGroupReceipts }))
   },[userId,race,cloudRevision,syncedGroupReceipts])
   const [snapshotId,setSnapshotId] = useState(initialGroup.snapshotId)
+  const [fixedBasis,setFixedBasis]=useState(initialGroup.fixedBasis??null)
   const [threshold,setThreshold] = useState(String(initialGroup.threshold)), [boundaries,setBoundaries] = useState(initialGroup.boundaries)
   const [slotChoice,setSlotChoice] = useState(null), [excluded,setExcluded] = useState(initialGroup.excluded)
   const [variant,setVariant] = useState('ordered'), [budget,setBudget] = useState('10000'), [unit,setUnit] = useState('100')
@@ -107,19 +108,20 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   const classificationTouched=useRef(false),registrationAttempt=useRef(null)
   // Restore cloud registrations only before the user starts editing this race.
   useEffect(()=>{
-    if(registered&&!initialGroup.hasPreference&&!classificationTouched.current){
-      setSnapshotId(registered.snapshot.id);setThreshold(String(registered.grouping.threshold));setBoundaries(registered.grouping.manual?registered.grouping.boundaries:null);setRestoredRegistration(registered)
+    if(registered&&registered.id!==initialGroup.registration?.id&&!classificationTouched.current){
+      setSnapshotId(registered.snapshot.id);setThreshold(String(registered.grouping.threshold));setBoundaries(registered.grouping.manual?registered.grouping.boundaries:null);setRestoredRegistration(registered);setFixedBasis({snapshot:registered.snapshot,field:registered.field})
     }
-  },[registered,initialGroup.hasPreference])
+  },[registered,initialGroup.registration])
   const savedObservation=registered?.snapshot.id===snapshotId?registered.snapshot:restoredRegistration?.snapshot.id===snapshotId?restoredRegistration.snapshot:null
   const observations=savedObservation&&!data.history.some(s=>s.id===savedObservation.id)?[savedObservation,...data.history]:data.history
   const current = observations.find(s => s.id === snapshotId) ?? data.history[0]
+  const classificationSnapshot=fixedBasis?.snapshot??current
   const field = useMemo(() => horses.map(h => ({ no:Number(h.no), name:h.name ?? '', ...(h.frameNo ? { frameNo:h.frameNo } : {}),
     ...(h.cancelled ? { cancelled:true } : {}), evidence:evidence(h,statistics.find(s => Number(s.horse_no) === Number(h.no)),race) })),[horses,statistics,race])
   const analysis = useMemo(() => {
     const result = { quotes:[] }
     try {
-      const grouping = groupOdds(field,current?.odds,Number(threshold),boundaries)
+      const grouping = fixedBasis?fixedGroups({race,field,basis:fixedBasis,threshold:Number(threshold),boundaries}):groupOdds(field,current?.odds,Number(threshold),boundaries)
       const labels = grouping.groups.map(g => g.label)
       const slots = (slotChoice ?? [[labels[1] ?? labels[0]].filter(Boolean),[labels[0]].filter(Boolean),labels])
         .map(slot => slot.filter(label => labels.includes(label)))
@@ -133,23 +135,23 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
       const totals = groupBudget(selected.tickets,Number(budget),Number(unit),overrides,quotes)
       return { grouping,slots,alternatives,quotes,selected,totals }
     } catch (problem) { return { ...result,error:problem.message } }
-  },[field,current,threshold,boundaries,slotChoice,excluded,quoteText,variant,budget,unit,overrides])
+  },[race,field,current,fixedBasis,threshold,boundaries,slotChoice,excluded,quoteText,variant,budget,unit,overrides])
   const grouping = analysis.grouping
   const ace=useAceAssessment({race,horses,statistics,userId,cloudRevision,review,asOf:current?.retrievedAt??null,enabled:Boolean(current)})
-  const quickBasis=JSON.stringify([current?.id,current?.odds,grouping?.boundaries,excluded])
+  const quickBasis=JSON.stringify([classificationSnapshot?.id,grouping?.membership,excluded])
   const quickSlots=quickChoice?.basis===quickBasis?quickChoice.slots:[[],[],[]]
   const quickTickets=grouping?formationTickets(grouping,quickSlots,quickType,excluded):[]
   const adjustmentBasis=JSON.stringify([current?.id,current?.odds,field.map(h=>[h.no,Boolean(h.cancelled)])])
   const activeAdjustment=adjustment?.basis===adjustmentBasis?adjustment:null
   const adjustmentSlots=quickSlots.some(s=>s.length)?quickSlots:activeAdjustment?.slots??quickSlots
   function adjustmentInput(slots=quickSlots){return {basis:adjustmentBasis,grouping:JSON.parse(JSON.stringify(grouping)),excluded:[...excluded],slots:slots.map(s=>[...s]),type:quickType}}
-  function rememberBeforeAdjustment(){if(grouping)setAdjustment(old=>old?.basis===adjustmentBasis?old:adjustmentInput())}
+  function rememberBeforeAdjustment(){if(!fixedBasis&&current)setFixedBasis({snapshot:current,field:field.filter(h=>!h.cancelled).map(({no,name})=>({no,name}))});if(grouping)setAdjustment(old=>old?.basis===adjustmentBasis?old:adjustmentInput())}
   const groupProbabilities=useMemo(()=>summarizeGroupProbabilities(grouping,ace,excluded),[grouping,ace,excluded])
   useEffect(()=>{
     if(current&&grouping)onGroupDisplayChange?.({raceId:String(race.id),raceDate:race.raceDate,snapshotId:current.id,
-      threshold:grouping.threshold,boundaries:grouping.manual?grouping.boundaries:null,followLatest:snapshotId==='',excluded})
-  },[current,grouping,race,onGroupDisplayChange,snapshotId,excluded])
-  const previous = data.history.filter(s => s.id !== current?.id && Date.parse(s.retrievedAt) < Date.parse(current?.retrievedAt) && Date.parse(s.observedAt) < Date.parse(current?.observedAt)
+      threshold:grouping.threshold,boundaries:grouping.manual?grouping.boundaries:null,followLatest:snapshotId==='',excluded,classification:fixedBasis})
+  },[current,grouping,race,onGroupDisplayChange,snapshotId,excluded,fixedBasis])
+  const previous = data.history.filter(s => s.id !== classificationSnapshot?.id && Date.parse(s.retrievedAt) < Date.parse(classificationSnapshot?.retrievedAt) && Date.parse(s.observedAt) < Date.parse(classificationSnapshot?.observedAt)
     && field.every(h => Number.isFinite(s.odds?.[h.no]) && s.odds[h.no] >= 1))
     .sort((a,b) => Date.parse(a.observedAt)-Date.parse(b.observedAt))[0]
   const frozen = ledger.groupPlans?.find(p => p.id === selectedId) ?? ledger.groupPlans?.at(-1)
@@ -181,14 +183,14 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   async function freeze(decision) {
     if (analysis.error) return
     try {
-      const plan = createGroupPlan({ race,field,snapshot:current,referenceSnapshot:previous ?? null,threshold:Number(threshold),boundaries, slots:analysis.slots,excluded,variant,
+      const plan = createGroupPlan({ race,field,snapshot:classificationSnapshot,referenceSnapshot:previous ?? null,threshold:Number(threshold),boundaries, slots:analysis.slots,excluded,variant,
         budget:Number(budget),unit:Number(unit),overrides,quotes:analysis.quotes,quoteObservedAt:quoteObservedAt || null,quoteRetrievedAt,note,decision })
       if (await persist(appendGroupPlan(ledger,plan),decision === 'skip' ? '見送り判断を固定しました。' : 'グループと比較案を固定しました。')) setSelectedId(plan.id)
     } catch (problem) { setError(problem.message) }
   }
   function startPersonal(initial=null) {
     if (disabled || loading) return
-    setComposerSource(JSON.parse(JSON.stringify({race,field,snapshot:current,referenceSnapshot:previous ?? null,
+    setComposerSource(JSON.parse(JSON.stringify({race,field,snapshot:classificationSnapshot,referenceSnapshot:previous ?? null,
       threshold:Number(threshold),boundaries,excluded,groupProbabilities,probabilityBoundary:ace.boundary,
       probabilities:{groups:groupProbabilities,asOf:ace.boundary??null,horses:ace.rows.map(h=>({no:h.no,name:h.name,...Object.fromEntries(['win','second','third','top3'].map(k=>[k,h.probabilities?.[k]??null]))}))},...(initial?.type?{initialType:initial.type,initialSlots:initial.slots}:{})})))
     setError(''); setMessage('')
@@ -203,29 +205,30 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     setError('')
     try{
       const activeField=field.filter(h=>!h.cancelled)
-      const input={race,field:activeField,snapshot:current,threshold:Number(threshold),boundaries,replacesId:registered?.id??null,
+      const input={race,field:activeField,snapshot:classificationSnapshot,threshold:Number(threshold),boundaries,replacesId:registered?.id??null,
         probabilities:{groups:summarizeGroupProbabilities(grouping,ace),asOf:ace.boundary??null,horses:ace.rows.filter(h=>activeField.some(f=>f.no===h.no)).map(h=>({no:h.no,name:h.name,...Object.fromEntries(['win','second','third','top3'].map(k=>[k,h.probabilities?.[k]??null]))}))}}
       const signature=JSON.stringify(input),attempt=registrationAttempt.current
       const record=attempt?.signature===signature?attempt.record:createGroupRegistration(input)
       registrationAttempt.current={signature,record}
-      await journal.registerGroups(record);setRestoredRegistration(record);classificationTouched.current=true;registrationAttempt.current=null
+      await journal.registerGroups(record);setRestoredRegistration(record);setFixedBasis({snapshot:record.snapshot,field:record.field});classificationTouched.current=true;registrationAttempt.current=null
     }catch(problem){setError(problem.message)}
   }
   function changeObservation(id) {
     classificationTouched.current=true
     setAdjustment(null)
-    setSnapshotId(id===data.history[0]?.id?'':id); setBoundaries(null); setSlotChoice(null); setOverrides({}); setQuoteText(''); setQuoteObservedAt(''); setQuoteRetrievedAt(null)
+    setSnapshotId(id===data.history[0]?.id?'':id); if(!fixedBasis){setBoundaries(null);setSlotChoice(null)} setOverrides({}); setQuoteText(''); setQuoteObservedAt(''); setQuoteRetrievedAt(null)
   }
   function openHorse(no,event){
     returnTarget.current=event.currentTarget;returnPosition.current=window.scrollY
     setHorseDetail({no,asOf:current?.retrievedAt??null})
   }
-  const classificationSaved=registrationMatches(registered,current,grouping)
+  const classificationSaved=registrationMatches(registered,classificationSnapshot,grouping)
   const registrationBlockReason=journal.busy?'登録中です。':
     !journal.registrationReady?(journal.loading?'登録状態を確認しています。':journal.error?'登録状態を確認できませんでした。「登録状態を再読込」で再試行してください。':'登録状態を確認しています。'):
     data.error?`保存データを確認できません。${data.error}`:
+    grouping?.fieldChanged?'出走馬の構成が変わっています。「自動案に戻す」で分類を確認してから更新してください。':
     !grouping?.complete?'全頭のオッズが揃うまで登録できません。':
-    classificationSaved?'表示中のグループは登録済みです。区切りや観測を変更すると更新できます。':''
+    classificationSaved?'表示中のグループは登録済みです。区切りを変更するか「自動案に戻す」で更新できます。':''
   const disabled = busy || Boolean(data.error) || Boolean(analysis.error) || !grouping?.complete || field.some(h => h.cancelled)
   const records = (
     <section className="rca-panel" aria-label="保存したグループ判断"><h2 tabIndex={-1} ref={recordsHeading}>{personalOnly?'私の予想・結果':'私の予想・購入記録'}</h2>{!frozen ? <p className="rca-muted">保存したグループ判断はまだありません。</p> : <>
@@ -265,9 +268,10 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     {composerSource&&<><div ref={composerHeading} tabIndex={-1}><PersonalGroupComposer source={composerSource} disabled={Boolean(data.error) || field.some(h=>h.cancelled)} busy={journal.busy} onSave={savePersonal} /></div><div><button className="rca-secondary" disabled={busy} onClick={()=>setComposerSource(null)}>入力をやめて戻る</button></div></>}
     {!personalOnly && !composerSource && <><section className="rca-panel"><h2>１ · 単勝オッズでグループを作る</h2><div className="rca-group-controls">
       <label>観測時点<select className={control} value={current?.id ?? ''} onChange={e => changeObservation(e.target.value)}>{observations.map(s => <option key={s.id} value={s.id}>{formatRaceTime(s.observedAt)} · 取得 {formatRaceTime(s.retrievedAt)}</option>)}</select></label>
-      <label>自動で区切る倍率<input className={control} type="number" min="1.1" max="5" step="0.1" value={threshold} onChange={e => { rememberBeforeAdjustment();classificationTouched.current=true;setThreshold(e.target.value); setBoundaries(null); setSlotChoice(null); setOverrides({}) }} /></label>
-      <button className="rca-secondary" onClick={() => { rememberBeforeAdjustment();classificationTouched.current=true;setBoundaries(null); setSlotChoice(null); setOverrides({}) }}>自動案に戻す</button>
+      <label>自動で区切る倍率<input className={control} type="number" min="1.1" max="5" step="0.1" value={threshold} onChange={e => { rememberBeforeAdjustment();classificationTouched.current=true;setFixedBasis(current?{snapshot:current,field:field.filter(h=>!h.cancelled).map(({no,name})=>({no,name}))}:null);setThreshold(e.target.value); setBoundaries(null); setSlotChoice(null); setOverrides({}) }} /></label>
+      <button className="rca-secondary" onClick={() => { rememberBeforeAdjustment();classificationTouched.current=true;setFixedBasis(current?{snapshot:current,field:field.filter(h=>!h.cancelled).map(({no,name})=>({no,name}))}:null);setBoundaries(null); setSlotChoice(null); setOverrides({}) }}>自動案に戻す</button>
     </div>
+    {fixedBasis&&<p className="rca-notice" role="status">グループの所属を固定しています。オッズ・評価は選択した観測時点の情報です。分類基準：{formatRaceTime(classificationSnapshot.observedAt)}。</p>}
     {current&&current.id!==data.history[0]?.id&&<div role="status" className="rca-notice">新しい観測があります。<button className="rca-secondary ml-2" onClick={()=>changeObservation(data.history[0].id)}>最新の観測を表示</button></div>}
     {current&&!timing.eligible&&<span className="rca-pill">過去検証</span>}
     {!current&&<p className="rca-notice">実オッズの取得待ちです。</p>}
@@ -275,10 +279,10 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
       {grouping&&<>{ace.error&&<p role="alert" className="rca-error">予想指標を表示できません。{ace.error}</p>}
       <div className="rca-group-controls"><label>カードから追加する券種<select className={control} value={quickType} onChange={e=>{setQuickType(e.target.value);setQuickChoice(null);setAdjustment(null)}}>{['馬単','3連単','3連複'].map(type=><option key={type}>{type}</option>)}</select></label></div>
       <details className="rca-probability-method"><summary>グループの確率はどう計算する？</summary><p>まず全出走馬の推定勝率を計算し、その後で選んだグループに合計します。例：20%・12%・8%の3頭なら、その群の1着確率は40%です。区切りを変えても各馬の勝率は変わりません。</p><p>各馬の基本スコアは出走前IDMを使い、指数関数で正の重みにして全頭の合計が100%になるようにします。条件・市場・校正のモデルは、学習時点と利用条件を満たすものだけ適用します。パドックや調教を表示していても、必ず確率に加点するわけではありません。</p><p>2着・3着は、先に入着した馬を除いた残りの重みで全着順を計算し、各群に合計します。1頭以上が3着以内の確率は、複数頭が入っても1回だけ数えます。これは着順モデルの未校正の試算で、実際の発生確率が検証済みという意味ではありません。</p></details>
-      <div className="rca-group-cards rca-group-prediction-cards">{grouping.groups.map(g=><GroupPredictionCard key={g.label} group={g} summary={groupProbabilities.find(s=>s.label===g.label)} assessments={ace.rows} returnUsable={ace.current?.id===current?.id} onOpen={openHorse} type={quickType} slots={quickSlots} ticketCount={quickTickets.length} onReview={()=>startPersonal({type:quickType,slots:quickSlots})} disabled={disabled||loading} onToggle={(position,label)=>setQuickChoice({basis:quickBasis,slots:quickSlots.map((slot,i)=>i===position?toggle(slot,label):slot)})} />)}</div>
+      <div className="rca-group-cards rca-group-prediction-cards">{grouping.groups.map(g=><GroupPredictionCard key={g.label} group={{...g,horses:g.horses.map(h=>({...h,odds:current?.odds?.[h.no]??null}))}} summary={groupProbabilities.find(s=>s.label===g.label)} assessments={ace.rows} returnUsable={ace.current?.id===current?.id} onOpen={openHorse} type={quickType} slots={quickSlots} ticketCount={quickTickets.length} onReview={()=>startPersonal({type:quickType,slots:quickSlots})} disabled={disabled||loading} onToggle={(position,label)=>setQuickChoice({basis:quickBasis,slots:quickSlots.map((slot,i)=>i===position?toggle(slot,label):slot)})} />)}</div>
       {activeAdjustment&&<GroupAdjustmentComparison before={activeAdjustment} grouping={grouping} assessment={ace} excluded={excluded} slots={adjustmentSlots} type={quickType} onReset={()=>setAdjustment(adjustmentInput(adjustmentSlots))} onClose={()=>setAdjustment(null)}/>}
       <section className="rca-card-prediction" aria-label="カードから選択した予想"><h3>予想に追加したグループ</h3><GroupSelectionNumbers grouping={grouping} slots={quickSlots} type={quickType} excluded={excluded} /><GroupSelectionProbability grouping={grouping} assessment={ace} slots={quickSlots} type={quickType} excluded={excluded}/><div className="flex flex-wrap gap-3"><button type="button" className="rca-primary" disabled={disabled||loading||!quickTickets.length} onClick={()=>startPersonal({type:quickType,slots:quickSlots})}>選択した内容で予想を入力</button><button type="button" className="rca-secondary" onClick={()=>setQuickChoice(null)}>選択を解除</button></div></section>
-      {!grouping.complete && <p role="alert" className="rca-error">オッズ未取得：{grouping.missing.join('・')}番。全頭が揃うまで保存を保留します。</p>}
+      {!grouping.complete && <p role="alert" className="rca-error">{grouping.fieldChanged?'出走馬の構成が変わっています。固定した所属は変更せず、評価を保留しています。分類を確認して登録を更新してください。':`オッズ未取得：${grouping.missing.join('・')}番。全頭が揃うまで保存を保留します。`}</p>}
       <section className="rca-registration-panel" aria-label="グループの独立登録"><h3>結果に使うグループを登録</h3><p>全出走馬の所属を保存します。1〜3着の予想・買い目の登録とは別です。</p>
         {field.some(h=>h.cancelled)&&<p>取消：{field.filter(h=>h.cancelled).map(h=>`${h.no}番 ${h.name}`).join('・')}。取消馬を除く{field.filter(h=>!h.cancelled).length}頭のグループを登録します。</p>}
         <p aria-live="polite">{!journal.registrationReady?(journal.loading?'登録グループを読み込み中…':'登録状態は未確認です。'):classificationSaved?'表示中のグループは登録済みです。':registered?'変更は未登録です。結果には前回の登録を使っています。':'グループはまだ登録されていません。'}</p>
@@ -289,7 +293,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
       <h3 className="mt-6">グループをカスタマイズ</h3><div className="overflow-x-auto"><table className="rca-list-table rca-group-customize" aria-label="グループのカスタマイズ"><colgroup><col className="rca-cut-column"/><col/><col className="rca-odds-column"/><col className="rca-include-column"/></colgroup><thead><tr>{['区切り','群・馬番・馬名','単勝','候補'].map(t => <th key={t}>{t}</th>)}</tr></thead><tbody>{grouping.groups.flatMap(g => g.horses).map((h,i,rows) => <tr key={h.no}>
         <td><input type="checkbox" aria-label={`${h.no}番の前で区切る`} disabled={i === 0 || h.odds === rows[i-1]?.odds} checked={grouping.boundaries.includes(h.no)} onChange={() => { rememberBeforeAdjustment();classificationTouched.current=true;setBoundaries(toggle(grouping.boundaries,h.no)); setSlotChoice(null); setOverrides({}) }} /></td>
         <th scope="row"><span className="rca-pill">{grouping.membership[h.no]}</span> <button type="button" className="rca-horse-name" aria-label={`${h.no}番 ${h.name}の詳細`} onClick={event=>openHorse(h.no,event)}>{h.no} {h.name}</button></th>
-        <td>{h.odds.toFixed(1)}倍</td>
+        <td>{Number.isFinite(current?.odds?.[h.no])?`${current.odds[h.no].toFixed(1)}倍`:'未取得'}</td>
         <td><input type="checkbox" aria-label={`${h.no}番を候補に含める`} checked={!excluded.includes(h.no)} onChange={() => { rememberBeforeAdjustment();setExcluded(toggle(excluded,h.no)); setOverrides({}) }} /></td>
       </tr>)}</tbody></table></div></>}
     </section>
