@@ -108,7 +108,16 @@ export async function runOnDemand(config,state,{action,python,save,sync,launch,n
   state.completedStartupSessions=[...new Set([...completed,activity.startupId])].slice(-16)
   await persist()
   status.scheduledRaces=jobs.length
-  if(!jobs.length&&!imports.length&&!failures.length)return status
+  if(!jobs.length&&!imports.length&&!failures.length){
+    if(startup){
+      status.message=workspace.activeDates?.includes(date)?'今回の起動時取得は終了しました。必要なレースを手動で再取得できます。':'取得対象の当日開催はありません。データ管理でZIPを取り込むか、取得対象日を選んでください。'
+      await save(join(config.stateDir,'status.json'),status)
+      const previous=JSON.parse(await readFile(join(config.output,'companion.bundle.json'),'utf8'))
+      status.sync=await sync({...previous,generatedAt:status.lastRunAt,status,races:[],models:null,forecastReview:null},{changed:true,persistState:persist})
+      await save(join(config.stateDir,'status.json'),status)
+    }
+    return status
+  }
   const captures=[],acks=[],touched=new Set(imports)
   let context
   try{
