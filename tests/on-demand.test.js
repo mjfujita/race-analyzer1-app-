@@ -9,15 +9,17 @@ test('startup runs once per session, closes Chromium, and only captures selected
  const dir=await mkdtemp(join(tmpdir(),'on-demand-test-'));await mkdir(join(dir,'downloads'));let opened=0,closed=0,captured=0,synced=0,session='first';const state={}
  const config={stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic',profile:'synthetic'}
  const races=[{raceId:'R1',raceDate:'20261130',postTime:'0950'},{raceId:'R2',raceDate:'20261130',postTime:'0900'}]
+ await writeFile(join(dir,'companion.bundle.json'),JSON.stringify({races:[]}))
  const dependencies={now:()=>stamp,action:async body=>body.action==='viewer-activity'?{active:true,startupId:session}:body.action==='workspace-jobs'?{dates:[],activeDates:['20261130','20261201'],jobs:[]}:body.action==='pull-commands'?{commands:[]}:assert.fail('unexpected action'),python:async args=>{if(args[1]==='collector.catalog')return JSON.stringify({races});if(args[2]==='bundle')await writeFile(join(dir,'companion.bundle.json'),JSON.stringify({races:[]}));return JSON.stringify({added:1})},save:async(path,value)=>{await mkdir(join(path,'..'),{recursive:true});await writeFile(path,JSON.stringify(value))},sync:async()=>{synced++;return {state:'synced'}},launch:async()=>{opened++;return {pages:()=>[{}],close:async()=>{closed++}}},capture:async()=>{captured++;return {raw:{},observation:{},snapshots:[]}},pause:async()=>{}}
  try{
-  const first=await runOnDemand(config,state,dependencies);assert.equal(first.capturedRaces,1);assert.equal(captured,1);assert.equal(opened,1);assert.equal(closed,1);assert.equal(synced,1)
-  await runOnDemand(config,state,dependencies);assert.equal(opened,1);assert.equal(synced,1)
+  const first=await runOnDemand(config,state,dependencies);assert.equal(first.capturedRaces,1);assert.equal(captured,1);assert.equal(opened,1);assert.equal(closed,1);assert.equal(synced,2)
+  await runOnDemand(config,state,dependencies);assert.equal(opened,1);assert.equal(synced,2)
   session='second';await runOnDemand(config,state,dependencies);assert.equal(opened,2);assert.equal(closed,2)
  }finally{await rm(dir,{recursive:true,force:true})}
 })
 test('failed login closes the browser and cannot relaunch on the same startup heartbeat',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'on-demand-auth-'));await mkdir(join(dir,'downloads'));let launches=0,closes=0;const state={}
+ await writeFile(join(dir,'companion.bundle.json'),'{}')
  const deps={now:()=>stamp,action:async body=>body.action==='viewer-activity'?{active:true,startupId:'one'}:body.action==='workspace-jobs'?{dates:[],activeDates:['20261130'],jobs:[]}:{commands:[]},python:async args=>{if(args[1]==='collector.catalog')return JSON.stringify({races:[{raceId:'R1',raceDate:'20261130',postTime:'1000'}]});await writeFile(join(dir,'companion.bundle.json'),'{}');return '{}'},save:async()=>{},sync:async()=>({state:'synced'}),launch:async()=>{launches++;return {pages:()=>[{}],close:async()=>{closes++}}},capture:async()=>{throw Object.assign(new Error('login'),{code:'auth_required'})}}
  try{const result=await runOnDemand({stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'},state,deps);assert.equal(result.state,'partial');await runOnDemand({stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'},state,deps);assert.equal(launches,1);assert.equal(closes,1)}finally{await rm(dir,{recursive:true,force:true})}
 })
