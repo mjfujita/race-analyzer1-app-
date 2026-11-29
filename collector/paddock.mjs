@@ -1,4 +1,4 @@
-const norm=value=>String(value??'').normalize('NFKC').replace(/[\s＊*]/g,'')
+import {matchesHorseIdentity} from './horseIdentity.mjs'
 const blank=value=>!value||/^(?:null|undefined|[-―—]+|取消|除外|未発表|未提供)$/i.test(value.trim())
 
 /** Parse only the named JRDB comment column after matching the complete race field. */
@@ -15,7 +15,7 @@ export function parsePaddockTab(tab,race,retrievedAt){
   for(const row of rows){
     const no=Number(row.umaban),horse=race.horses.find(h=>Number(h.horseNo)===no)
     const name=typeof row.bamei9m==='object'?row.bamei9m.fullName??row.bamei9m.text:row.bamei9m
-    if(!horse||seen.has(no)||norm(name)!==norm(horse.name)||typeof row.comment!=='string')return {...base,status:'failed'}
+    if(!horse||seen.has(no)||!matchesHorseIdentity(name,row.bamei9m?.horseId,horse)||typeof row.comment!=='string')return {...base,status:'failed'}
     seen.add(no)
     const text=row.comment.replace(/\r/g,'').trim().slice(0,6000)
     if(blank(text))continue

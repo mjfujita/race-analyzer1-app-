@@ -34,7 +34,7 @@ def catalog(source, date):
                          p['race_key'][:2]==row['place_code'] if condition=='venue' else p['race_key'][:2]==row['place_code'] and p['distance']==row['distance'])]
                     counts[condition+'_runs']=len(matching);counts[condition+'_top3']=sum(p['rank']<=3 for p in matching)
                 statistics.append(counts)
-                horses.append({'horseNo':entry['horse_no'],'no':entry['horse_no'],'name':entry['horse_name'],'idm':entry['idm'],'style':entry['running_style'],'pastRuns':past_runs,
+                horses.append({'horseNo':entry['horse_no'],'no':entry['horse_no'],'name':entry['horse_name'],'kettoId':entry['ketto_id'],'idm':entry['idm'],'style':entry['running_style'],'pastRuns':past_runs,
                     'jockey':entry.get('jockey_name'),'trainer':entry.get('trainer_name'),'training_idx':entry.get('training_idx')})
             races.append({'raceId':row['race_key'],'raceDate':date,'postTime':row['post_time'],
                 'fieldSize':row['field_size'],'placeCode':row['place_code'],'raceNo':row['race_no'],

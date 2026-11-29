@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import {matchesHorseIdentity} from './horseIdentity.mjs'
 import {parsePaddockTab} from './paddock.mjs'
 
 export const CAPTURE_OFFSETS = [-60, -30, -20, -15, -12, -11, -10, -5, 0, 5, 15, 30]
@@ -92,10 +93,10 @@ export function parseVisibleRace(raw, race, { retrievedAt=new Date().toISOString
     seen.add(horseNo)
     const displayedName=String(rowValue(row,'bamei9m')).trim()
     const name=String(row.bamei9m?.fullName??displayedName).trim()
-    if (normalize(name).replace(/[＊*]/g,'')!==normalize(expected.get(horseNo).name).replace(/[＊*]/g,'')) throw new Error('馬名が公式出走欄と一致しません。別レースの可能性があります。')
+    if (!matchesHorseIdentity(name,row.bamei9m?.horseId,expected.get(horseNo))) throw new Error('馬名が公式出走欄と一致しません。別レースの可能性があります。')
     const rankText=String(rowValue(row,'se_tyakujun'))
     const cancelled=/取消|除外/.test(rankText)||/^(?:取消|除外)[\s　]/.test(displayedName)
-    horses.push({horseNo,name,cancelled,idm:numeric(rowValue(row,'idm')),paddockIndex:numeric(rowValue(row,'sirusi_padock')),
+    horses.push({horseNo,name:expected.get(horseNo).name,cancelled,idm:numeric(rowValue(row,'idm')),paddockIndex:numeric(rowValue(row,'sirusi_padock')),
       horseWeight:numeric(rowValue(row,'bataiju')),horseWeightDelta:numeric(rowValue(row,'zogendsp')),
       runningStyle:String(rowValue(row,'txt_kyakusitsu')).trim(),winOdds:odds(rowValue(row,'tanodds')),
       baselineOdds:odds(rowValue(row,'kijtanodds')),placeOddsLower:odds(rowValue(row,'fukodds')),
@@ -208,7 +209,8 @@ async function captureLoadedRace(page,race,sourceUrl,context) {
         const no=Number(row.querySelector('[aria-describedby="horse_grid0_umaban"]').innerText)
         const cell=row.querySelector('[aria-describedby="horse_grid0_bamei9m"]')
         const name=cell?.querySelector('[onclick]')?.getAttribute('onclick')?.match(/uma_grid\.bamei_click\(\s*"[^"]*"\s*,\s*"([^"]+)"/)?.[1]??cell?.innerText
-        return expected.some(horse=>Number(horse.horseNo)===no&&norm(horse.name)===norm(name))
+        const id=cell?.querySelector('[onclick]')?.getAttribute('onclick')?.match(/uma_grid\.bamei_click\(\s*"([^"]+)"/)?.[1]
+        return expected.some(horse=>Number(horse.horseNo)===no&&(!id||!horse.kettoId||id===horse.kettoId)&&(norm(horse.name)===norm(name)||(/^\d{8}$/.test(id??'')&&id===horse.kettoId&&norm(name).length===9&&norm(horse.name).startsWith(norm(name)))))
       })
     },race.horses,{timeout:25000})
   } catch {const error=new Error('対象の全頭馬柱を確認できません。このレースの取得を再試行してください。');error.code='race_unavailable';throw error}
@@ -217,7 +219,7 @@ async function captureLoadedRace(page,race,sourceUrl,context) {
     const rows=Array.from(document.querySelectorAll('#horse_grid0 tr[id]')).filter(row=>row.querySelector('[aria-describedby="horse_grid0_umaban"]')).map(row=>Object.fromEntries(Array.from(row.querySelectorAll('td[aria-describedby]')).map(cell=>{
       const key=cell.getAttribute('aria-describedby').replace('horse_grid0_',''),text=cell.innerText.trim()
       const fullName=key==='bamei9m'?cell.querySelector('[onclick]')?.getAttribute('onclick')?.match(/uma_grid\.bamei_click\(\s*"[^"]*"\s*,\s*"([^"]+)"/)?.[1]:null
-      return [key,fullName?{text,fullName}:text]
+      return [key,fullName?{text,fullName,horseId:cell.querySelector('[onclick]')?.getAttribute('onclick')?.match(/uma_grid\.bamei_click\(\s*"([^"]+)"/)?.[1]}:text]
     })))
     return {rows,weather:document.querySelector('#tenki_all')?.innerText??'',oddsLabel:document.querySelector('#infomation_block')?.innerText??'',
       resultTables:tableRows('#results table tr'),payoutTables:tableRows('#payback table tr'),
@@ -247,14 +249,15 @@ export async function capturePaddockTab(page,race,context){
         const no=Number(row.querySelector('[aria-describedby="horse_grid1_umaban"]').innerText)
         const cell=row.querySelector('[aria-describedby="horse_grid1_bamei9m"]')
         const name=cell?.querySelector('[onclick]')?.getAttribute('onclick')?.match(/uma_grid\.bamei_click\(\s*"[^"]*"\s*,\s*"([^"]+)"/)?.[1]??cell?.innerText
-        return expected.some(horse=>Number(horse.horseNo)===no&&norm(horse.name)===norm(name))
+        const id=cell?.querySelector('[onclick]')?.getAttribute('onclick')?.match(/uma_grid\.bamei_click\(\s*"([^"]+)"/)?.[1]
+        return expected.some(horse=>Number(horse.horseNo)===no&&(!id||!horse.kettoId||id===horse.kettoId)&&(norm(horse.name)===norm(name)||(/^\d{8}$/.test(id??'')&&id===horse.kettoId&&norm(name).length===9&&norm(horse.name).startsWith(norm(name)))))
       })
     },race.horses,{timeout:8000})
     const data=await page.evaluate(()=>{
       const rows=Array.from(document.querySelectorAll('#horse_grid1 tr[id]')).filter(row=>row.querySelector('[aria-describedby="horse_grid1_umaban"]')).map(row=>{
         const cell=key=>row.querySelector(`[aria-describedby="horse_grid1_${key}"]`)
         const name=cell('bamei9m'),fullName=name?.querySelector('[onclick]')?.getAttribute('onclick')?.match(/uma_grid\.bamei_click\(\s*"[^"]*"\s*,\s*"([^"]+)"/)?.[1]
-        return {umaban:cell('umaban')?.innerText.trim(),bamei9m:fullName?{text:name.innerText.trim(),fullName}:name?.innerText.trim(),comment:cell('comment')?.innerText.trim()}
+        return {umaban:cell('umaban')?.innerText.trim(),bamei9m:fullName?{text:name.innerText.trim(),fullName,horseId:name.querySelector('[onclick]')?.getAttribute('onclick')?.match(/uma_grid\.bamei_click\(\s*"([^"]+)"/)?.[1]}:name?.innerText.trim(),comment:cell('comment')?.innerText.trim()}
       })
       return {rows,accessNotice:/パドック返し馬コメント情報はオプションコンテンツ/.test(document.querySelector('#infomation_block')?.innerText??'')}
     })
