@@ -241,6 +241,83 @@ async function cycle(page,config,state,force=false){
   console.log(JSON.stringify({state:status.state,capturedRaces:status.capturedRaces,addedRecords:added,sync:status.sync?.state??status.sync?.code??'disabled',failures:failures.map(f=>({raceId:f.raceId,code:f.code}))}))
   return status
 }
+export async function runCollectorBrowser(config, options, state, {
+  launch = (profile, launchOptions) => chromium.launchPersistentContext(profile, launchOptions),
+  runCycle = cycle,
+  pause = sleep,
+  now = Date.now,
+  checkActivity = settings => companionAction(settings, { action: 'viewer-activity' }),
+} = {}) {
+  const headless = options.mode !== 'login' && !options.headful
+  const httpCredentials = config.jrdbUser && config.jrdbPassword
+    ? { username: config.jrdbUser, password: config.jrdbPassword, origin: 'https://jrdb.com' }
+    : undefined
+  const launchOptions = {
+    headless, httpCredentials, acceptDownloads: true,
+    ...(headless ? {} : { channel: 'chromium' }),
+  }
+  const maxBrowserAge = 30 * 60 * 1000
+  let context, page, openedAt
+  let stopped = false
+  const stop = () => { stopped = true }
+  process.once('SIGTERM', stop)
+  process.once('SIGINT', stop)
+  try {
+    do {
+      if (options.mode === 'daemon' && config.onlyWhenOpen === true) {
+        let activity
+        try { activity = await checkActivity(config) } catch { activity = null }
+        if (activity?.active !== true) {
+          if (context) await context.close()
+          context = undefined
+          const path = join(config.stateDir, 'status.json')
+          const previous = await json(path, {})
+          const message = activity
+            ? 'Race Analyzerを開くと取得を開始します。'
+            : 'サイトの利用状態を確認できないため、取得を停止しています。'
+          if (previous.state !== 'idle' || previous.runMode !== 'viewer-driven' || previous.message !== message) {
+            const status = { ...previous, state: 'idle', runMode: 'viewer-driven', message,
+              pausedAt: new Date().toISOString() }
+            await saveJson(path, status)
+            try {
+              const bundle = await json(join(config.output, 'companion.bundle.json'))
+              await synchronize({ ...bundle, races: [], models: null, forecastReview: null, status }, config, 5000)
+            } catch { /* The local pause is effective even when its status cannot be uploaded. */ }
+          }
+          return
+        }
+      }
+      // Rotate after a completed cycle so browser memory cannot accumulate all day.
+      if (!context || page.isClosed() || now() - openedAt >= maxBrowserAge) {
+        if (context) await context.close()
+        context = await launch(config.profile, launchOptions)
+        page = context.pages()[0] ?? await context.newPage()
+        openedAt = now()
+      }
+      if (options.mode === 'login') {
+        await page.goto('https://jrdb.com/member/', { waitUntil: 'domcontentloaded' })
+        console.log('専用ブラウザでJRDBへログインしてください。終了時にウィンドウを閉じると保存されます。')
+        await new Promise(resolve => context.once('close', resolve))
+        return
+      }
+      try {
+        await runCycle(page, config, state, options.mode === 'once')
+      } catch (error) {
+        const status = { state: 'error', lastRunAt: new Date().toISOString(), ...redactedFailure(error) }
+        await saveJson(join(config.stateDir, 'status.json'), status)
+        console.error(JSON.stringify(status))
+        if (options.mode === 'once') process.exitCode = 1
+      }
+      if (options.mode !== 'daemon') break
+      for (let i = 0; i < 30 && !stopped; i++) await pause(1000)
+    } while (!stopped)
+  } finally {
+    process.removeListener('SIGTERM', stop)
+    process.removeListener('SIGINT', stop)
+    await context?.close().catch(() => {})
+  }
+}
+
 export async function main(){
   const options=args();if(!['once','daemon','login','sync'].includes(options.mode))throw new Error('once / daemon / login / sync を指定してください。')
   let privateConfig={}
@@ -263,17 +340,6 @@ export async function main(){
   const localModified=await stat(join(config.output,'market.sqlite')).then(s=>s.mtimeMs,()=>0)
   if(localModified>Date.parse(state.lastFullSyncAt??'1970-01-01'))state.pendingFullSync=true
   if(options.mode==='sync'){console.log(JSON.stringify(await synchronize(await json(join(config.output,'companion.bundle.json')),config)));return}
-  const httpCredentials=config.jrdbUser&&config.jrdbPassword?{username:config.jrdbUser,password:config.jrdbPassword,origin:'https://jrdb.com'}:undefined
-  // A separate macOS app bundle keeps background collection from intercepting normal Chrome launches.
-  const context=await chromium.launchPersistentContext(config.profile,{channel:'chromium',headless:options.mode!=='login'&&!options.headful,httpCredentials,acceptDownloads:true})
-  const page=context.pages()[0]??await context.newPage()
-  let stopped=false;process.once('SIGTERM',()=>{stopped=true});process.once('SIGINT',()=>{stopped=true})
-  try{
-    if(options.mode==='login') {await page.goto('https://jrdb.com/member/',{waitUntil:'domcontentloaded'});console.log('専用ブラウザでJRDBへログインしてください。終了時にウィンドウを閉じると保存されます。');await new Promise(resolve=>context.once('close',resolve));return}
-    do{try{await cycle(page,config,state,options.mode==='once')}catch(error){const status={state:'error',lastRunAt:new Date().toISOString(),...redactedFailure(error)};await saveJson(join(config.stateDir,'status.json'),status);console.error(JSON.stringify(status));if(options.mode==='once')process.exitCode=1}
-      if(options.mode!=='daemon')break
-      for(let i=0;i<30&&!stopped;i++)await sleep(1000)
-    }while(!stopped)
-  }finally{await context.close().catch(()=>{})}
+  await runCollectorBrowser(config,options,state)
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(JSON.stringify(redactedFailure(error)));process.exitCode=1})

@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import plistlib
 import sqlite3
 import tempfile
 import unittest
@@ -14,6 +15,27 @@ from pipeline.ledger import validate_ledger
 from pipeline.test_pipeline import snapshot_fixture, ledger_fixture
 
 class CaptureTests(unittest.TestCase):
+    def test_service_install_keeps_private_config_and_uses_bounded_viewer_checks(self):
+        from collector import service
+        for mode in (True, False):
+            with self.subTest(only_when_open=mode), tempfile.TemporaryDirectory() as temp:
+                home=Path(temp)/'home';home.mkdir();(home/'Library').mkdir()
+                source=Path(temp)/'source';source.mkdir()
+                for name in ('collector','pipeline','node_modules/playwright','node_modules/playwright-core','node_modules/@playwright/test'):
+                    (source/name).mkdir(parents=True)
+                (source/'node_modules/playwright/cli.js').write_text('// fixture')
+                config=Path(temp)/'private.json';config.write_text(json.dumps({'syncToken':'fixture-private-token','onlyWhenOpen':mode}));config.chmod(0o600)
+                with patch.object(service,'ROOT',source), patch.object(service.Path,'home',return_value=home), patch.object(service.shutil,'which',side_effect=lambda name:f'/fixture/{name}'), patch.object(service.subprocess,'run'), patch.object(service,'control') as control:
+                    result=service.install(config,start=True)
+                definition=plistlib.loads(Path(result['plist']).read_bytes())
+                self.assertEqual(definition['RunAtLoad'],not mode)
+                self.assertEqual(definition['KeepAlive'],not mode)
+                self.assertEqual(definition.get('StartInterval'),30 if mode else None)
+                self.assertNotIn('fixture-private-token',Path(result['plist']).read_text())
+                self.assertEqual(Path(result['config']).stat().st_mode&0o777,0o600)
+                self.assertEqual(json.loads(Path(result['config']).read_text())['onlyWhenOpen'],mode)
+                control.assert_called_once_with('start')
+
     def test_daily_archive_selection_preserves_revisions_and_excludes_other_days(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp)

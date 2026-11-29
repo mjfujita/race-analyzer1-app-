@@ -62,6 +62,21 @@ test('collector only follows official HTTPS origins and removes secret query str
   assert.throws(()=>safeJrdbUrl('http://jrdb.com/member'))
   assert.throws(()=>safeJrdbUrl('https://secret:secret@jrdb.com/'))
 })
+test('nine-character JRDB horse names require a matching official ID before truncation is accepted',()=>{
+  const field=structuredClone(race)
+  field.horses[1]={horseNo:2,name:'エシカルダイヤモンド',kettoId:'20190008'}
+  const data=raw()
+  data.rows[1].bamei9m={text:'エシカルダイヤモン',fullName:'エシカルダイヤモン',horseId:'20190008'}
+  const captured=parseVisibleRace(data,field,{retrievedAt:at})
+  assert.equal(captured.completeOdds,true)
+  assert.equal(captured.observation.payload.horses[1].name,'エシカルダイヤモンド')
+  for(const horseId of [undefined,'20190009']) {
+    data.rows[1].bamei9m.horseId=horseId
+    assert.throws(()=>parseVisibleRace(data,field,{retrievedAt:at}),/馬名/)
+  }
+  data.rows[1].bamei9m={text:'別の馬名',fullName:'別の馬名',horseId:'20190008'}
+  assert.throws(()=>parseVisibleRace(data,field,{retrievedAt:at}),/馬名/)
+})
 test('race scheduler takes each intended observation once without backdating missed slots',()=>{
   const start=postTimestamp(race)
   const due=dueCaptures([race],{},start-10*60000)

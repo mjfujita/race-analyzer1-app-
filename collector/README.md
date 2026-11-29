@@ -7,7 +7,7 @@
 秘密JSONを0600で作成し、`jrdbUser`、`jrdbPassword`、`syncToken`、`syncUrl` を設定する。環境変数 `JRDB_USER`、`JRDB_PASSWORD`、`COMPANION_TOKEN` でも指定できる。秘密ファイルはGitに入れない。
 
 ```bash
-npx playwright install chromium --no-shell
+npx playwright install chromium
 node collector/run.mjs once --config /private/path/config.json --date 20261115 --race 08265411 --no-sync
 node collector/run.mjs daemon --config /private/path/config.json
 ```
@@ -25,7 +25,15 @@ python3 -m collector.service stop
 python3 -m collector.service start
 ```
 
-`~/Library/Application Support/RaceAnalyzer/` に最小実行コード、Playwright依存、専用Chromiumとそのプロファイル、0600設定・記録を配置する。インストーラーは既存サービスを切り替える前にChromiumを取得する。LaunchAgentはログイン中のMacで動く。Mac停止・スリープ中は巡回しない。前の実行コードとplistバックアップを残す。再インストール時に既存の学習記録を上書きしない。
+### サイトを開いている間だけ取得
+
+Web/APIに利用通知対応を反映してから、`install --config ... --only-when-open --start` で切り替える。設定は `onlyWhenOpen:true` として保存され、再インストールでも維持する。LaunchAgentは30秒ごとに短い利用確認を実行し、利用中でなければブラウザ・取得・学習を開始せず終了する。常時再起動・Macログイン直後の実取得は行わない。
+
+認証済みサイトの既存GET同期（約60秒周期）が2分有効の利用通知を更新する。通知は本人専用Storageの1ファイルに上書きし、タブごとの履歴を蓄積しない。複数タブのうち1つを閉じても残ったタブが通知を継続する。全タブを閉じた後は期限切れと次の確認まで約2〜2.5分、さらに進行中の巡回が完了した時点でブラウザとワーカーを終了する。サイト・回線・認証を確認できない場合も停止する。Chromeがバックグラウンドのタブを休止すると通知が止まり、次の同期時に再開する。
+
+閉じている間の直前情報や夜間更新は取得しない。再開時に公開済み情報を取得するが、逃した時点の観測を後付けしない。`once` と `login` の手動実行はサイトの利用状態に依存しない。
+
+`~/Library/Application Support/RaceAnalyzer/` に最小実行コード、Playwright依存、専用Chromiumとそのプロファイル、0600設定・記録を配置する。インストーラーは既存サービスを切り替える前にChromiumとheadless shellを取得する。常駐取得は画面表示のない専用headless shellを使用し、30分を経過したら巡回完了後にブラウザを閉じて再起動する。取得済み記録と専用プロファイルを引き継ぐ。ログインと `--headful` は専用Chromiumで画面を表示する。LaunchAgentはログイン中のMacで動く。Mac停止・スリープ中は巡回しない。前の実行コードとplistバックアップを残す。再インストール時に既存の学習記録を上書きしない。
 
 プロファイル認証の追加が必要な場合は `node collector/run.mjs login --config ...` を実行して専用ブラウザでログインする。常駐サービスと同じChromiumを使う場合は `PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Application Support/RaceAnalyzer/browsers"` を指定する。旧版からの初回切り替え時は新しいChromiumプロファイルを使用する。認証失敗はstatusへ記録する。ログへパスワード・Cookie・session queryを出さない。
 

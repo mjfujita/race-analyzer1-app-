@@ -15,6 +15,7 @@ import {validateGroupRegistration,mergeGroupRegistrations,latestGroupRegistratio
 export const MAX_BODY_BYTES = 3_000_000
 const MAX_RACE_FILES = 2000
 const COMMAND_TTL = 5 * 60_000
+const VIEWER_ACTIVITY_TTL = 2 * 60_000
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 export class ApiError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code }
@@ -147,6 +148,22 @@ export function validateBundle(input, { ownerId, runtimeValidator, now = Date.no
 export function createCompanionService({ store, ownerId, runtimeValidator, now = () => Date.now(), schedule = async () => 'unconfirmed' }) {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(ownerId ?? '')) throw new ApiError(503, 'not_configured', '同期サービスの設定が必要です。')
   const prefix = `${ownerId}/v1`
+  const viewerActivityPath = `${prefix}/viewer-activity.json`
+  async function renewViewerActivity() {
+    const expiresAt = new Date(now() + VIEWER_ACTIVITY_TTL).toISOString()
+    await store.putViewerActivity(viewerActivityPath, {
+      schemaVersion: 1, kind: 'race-viewer-activity', ownerId, expiresAt,
+    })
+    return { active: true, expiresAt }
+  }
+  async function getViewerActivity() {
+    const value = await store.get(viewerActivityPath)
+    const expires = Date.parse(value?.expiresAt)
+    const active = value?.schemaVersion === 1 && value.kind === 'race-viewer-activity'
+      && value.ownerId === ownerId && Number.isFinite(expires)
+      && expires > now() && expires <= now() + VIEWER_ACTIVITY_TTL + 60_000
+    return { active: Boolean(active), expiresAt: active ? value.expiresAt : null }
+  }
   const racePrefix = (id, date) => `${prefix}/races/${date}/${id}`
   async function immutable(path, value) {
     const result = await store.putImmutable(path, value)
@@ -237,13 +254,13 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
   }
   async function getCatalog() {
     const date=japanRaceDay(now())
-    // A PACI pack can arrive the day before the meeting. Do not hide it behind today's date.
-    // Keep complete meetings: the general 36-row list may contain only part of the older day.
-    const [current,recent]=await Promise.all([availableRaces(date),availableRaces()])
-    const latestDate=recent[0]?.raceDate
-    const rows=new Map([...current,...recent.filter(race=>race.raceDate===latestDate)]
-      .map(race=>[`${race.raceDate}:${race.id}`,race]))
-    return {schemaVersion:1,date,availableRaces:[...rows.values()].sort((a,b)=>b.raceDate.localeCompare(a.raceDate)
+    // Read each indexed meeting separately. The general 36-race feed can cut
+    // yesterday in half, and retaining only its latest date hides saved work.
+    const days=(await list(`${prefix}/race-index`,{limit:8,order:'desc'}))
+      .map(row=>row.name).filter(day=>/^\d{8}$/.test(day))
+    const meetings=new Map()
+    await forEachBounded(days,3,async day=>{meetings.set(day,await availableRaces(day))})
+    return {schemaVersion:1,date,availableRaces:[...meetings.values()].flat().sort((a,b)=>b.raceDate.localeCompare(a.raceDate)
       ||String(a.postTime??'').localeCompare(String(b.postTime??''))||a.id.localeCompare(b.id))}
   }
   async function getRaceProgress({raceDate}){
@@ -634,7 +651,7 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
     if(!created.created){if(contentHash(created.existing.record)!==contentHash(record))conflict('同じIDに異なる内容があります。');return {ok:true,receivedAt:created.existing.receivedAt}}
     return {ok:true,receivedAt}
   }
-  return { getPredictionJournal, saveJournalRecord, saveGroupRegistration, ingestBundle, get, getDashboard, getCatalog, getRaceProgress, saveLedger, pullLedger, pullForecastRaces, requestCapture, pullCommands, acknowledgeCommand, getCaptureRequest }
+  return { renewViewerActivity, getViewerActivity, getPredictionJournal, saveJournalRecord, saveGroupRegistration, ingestBundle, get, getDashboard, getCatalog, getRaceProgress, saveLedger, pullLedger, pullForecastRaces, requestCapture, pullCommands, acknowledgeCommand, getCaptureRequest }
 }
 
 export function safeTokenEqual(left, right) {
@@ -680,18 +697,41 @@ export function createCompanionHandler({ service, authenticateUser, ownerId, com
         }
       }
       if (req.method === 'GET') {
+        const replyToViewer = async result => {
+          const data = await result
+          if (req.headers?.['x-race-viewer'] !== '1') return res.status(200).json(data)
+          const origin = req.headers?.origin
+          const host = req.headers?.host
+          const local = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host ?? '')
+          if ((req.headers?.['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin')
+            || (origin && origin !== `https://${host}` && !(local && origin === `http://${host}`))) {
+            throw new ApiError(403, 'invalid_origin', 'この画面から操作してください。')
+          }
+          let viewerActivity
+          try {
+            viewerActivity = { state: 'active', ...await service.renewViewerActivity() }
+          } catch {
+            viewerActivity = { state: 'unavailable', active: false,
+              message: 'Macへの利用中の通知を送れませんでした。保存済みデータを表示しています。' }
+          }
+          return res.status(200).json({ ...data, viewerActivity })
+        }
         const query = req.query ?? Object.fromEntries(new URL(req.url, 'https://local.invalid').searchParams)
-        if (query.catalog === '1' && Object.keys(query).length === 1) return res.status(200).json(await service.getCatalog())
-        if(query.progress==='1'&&Object.keys(query).length===2&&typeof query.raceDate==='string')return res.status(200).json(await service.getRaceProgress({raceDate:query.raceDate}))
-        if(query.journal==='1'&&Object.keys(query).length===2&&typeof query.raceDate==='string')return res.status(200).json(await service.getPredictionJournal({raceDate:query.raceDate}))
-        if (query.dashboard === '1' && Object.keys(query).length === 1) return res.status(200).json(await service.getDashboard())
-        if(query.capture==='1'&&Object.keys(query).length===3&&typeof query.raceId==='string'&&typeof query.raceDate==='string') return res.status(200).json(await service.getCaptureRequest({raceId:query.raceId,raceDate:query.raceDate}))
+        if (query.catalog === '1' && Object.keys(query).length === 1) return await replyToViewer(service.getCatalog())
+        if(query.progress==='1'&&Object.keys(query).length===2&&typeof query.raceDate==='string')return await replyToViewer(service.getRaceProgress({raceDate:query.raceDate}))
+        if(query.journal==='1'&&Object.keys(query).length===2&&typeof query.raceDate==='string')return await replyToViewer(service.getPredictionJournal({raceDate:query.raceDate}))
+        if (query.dashboard === '1' && Object.keys(query).length === 1) return await replyToViewer(service.getDashboard())
+        if(query.capture==='1'&&Object.keys(query).length===3&&typeof query.raceId==='string'&&typeof query.raceDate==='string') return await replyToViewer(service.getCaptureRequest({raceId:query.raceId,raceDate:query.raceDate}))
         if (Object.keys(query).some(key => !['raceId', 'raceDate'].includes(key)) || Object.values(query).some(value => typeof value !== 'string')) invalid('取得条件が不正です。')
-        return res.status(200).json(await service.get(query))
+        return await replyToViewer(service.get(query))
       }
       if (!String(req.headers?.['content-type'] ?? '').toLowerCase().startsWith('application/json')) throw new ApiError(415, 'unsupported_type', 'application/json形式で送信してください。')
       const body = await readBody(req)
       if (isCompanion) {
+        if (body?.action === 'viewer-activity') {
+          if (Object.keys(body).some(key => key !== 'action')) invalid('取得条件が不正です。')
+          return res.status(200).json(await service.getViewerActivity())
+        }
         if (body?.action === 'pull-ledgers') {
           if (Object.keys(body).some(key => !['action', 'raceId', 'raceDate'].includes(key))) invalid('取得条件が不正です。')
           return res.status(200).json(await service.pullLedger(body))

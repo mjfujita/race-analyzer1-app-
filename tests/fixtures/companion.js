@@ -3,6 +3,7 @@ export function memoryStore() {
   return {
     files,
     get: async path => files.has(path) ? structuredClone(files.get(path)) : null,
+    putViewerActivity: async (path, value) => { files.set(path, structuredClone(value)) },
     putImmutable: async (path, value) => {
       if (files.has(path)) return { created: false, existing: structuredClone(files.get(path)) }
       files.set(path, structuredClone(value)); return { created: true }
