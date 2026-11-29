@@ -109,7 +109,10 @@ export async function runOnDemand(config,state,{action,python,save,sync,launch,n
   await persist()
   status.scheduledRaces=jobs.length
   if(!jobs.length&&!imports.length&&!failures.length){
-    if(startup){
+    const previousStatus=await readFile(join(config.stateDir,'status.json'),'utf8').then(JSON.parse,()=>null)
+    const interrupted=previousStatus?.runMode==='startup-only'&&previousStatus.state==='capturing'
+    if(interrupted){status.state='partial';status.failures.push({code:'capture_interrupted',message:'前回の取得は中断されました。取得済みデータは保持しています。必要なレースを手動で再取得してください。'})}
+    if(startup||interrupted){
       status.message=workspace.activeDates?.includes(date)?'今回の起動時取得は終了しました。必要なレースを手動で再取得できます。':'取得対象の当日開催はありません。データ管理でZIPを取り込むか、取得対象日を選んでください。'
       await save(join(config.stateDir,'status.json'),status)
       const previous=JSON.parse(await readFile(join(config.output,'companion.bundle.json'),'utf8'))

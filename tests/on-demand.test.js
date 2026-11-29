@@ -45,3 +45,10 @@ test('a startup with no target publishes one lightweight status without opening 
  const deps={now:()=>stamp,action:async body=>body.action==='viewer-activity'?{active:true,startupId:'empty-start'}:body.action==='workspace-jobs'?{dates:[],jobs:[],activeDates:[]}:{commands:[]},save:async(path,value)=>writeFile(path,JSON.stringify(value)),sync:async value=>{sent++;assert.equal(value.status.runMode,'startup-only');assert.deepEqual(value.races,[]);return {state:'synced'}},launch:async()=>assert.fail('no browser'),python:async()=>assert.fail('no pipeline')}
  try{await runOnDemand({stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'},state,deps);await runOnDemand({stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'},state,deps);assert.equal(sent,1)}finally{await rm(dir,{recursive:true,force:true})}
 })
+
+test('an interrupted startup cannot leave a permanent capturing state or relaunch its browser',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'startup-interrupted-')),state={completedStartupSessions:['interrupted']};let sent=0
+ await mkdir(join(dir,'downloads'));await writeFile(join(dir,'status.json'),JSON.stringify({runMode:'startup-only',state:'capturing'}));await writeFile(join(dir,'companion.bundle.json'),JSON.stringify({races:[]}))
+ const deps={now:()=>stamp,action:async body=>body.action==='viewer-activity'?{active:true,startupId:'interrupted'}:body.action==='workspace-jobs'?{dates:[],jobs:[],activeDates:['20261130']}:{commands:[]},save:async(path,value)=>writeFile(path,JSON.stringify(value)),sync:async value=>{sent++;assert.equal(value.status.state,'partial');assert.equal(value.status.failures[0].code,'capture_interrupted');return {state:'synced'}},launch:async()=>assert.fail('no restart browser'),python:async()=>assert.fail('no pipeline')}
+ try{const config={stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'};await runOnDemand(config,state,deps);await runOnDemand(config,state,deps);assert.equal(sent,1)}finally{await rm(dir,{recursive:true,force:true})}
+})
