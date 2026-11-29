@@ -311,6 +311,9 @@ button:disabled { cursor: not-allowed; }
 .rca-race-payouts dd { margin:.15rem 0; font-size:.85rem; }
 .rca-race-payouts dd>div { display:flex; flex-wrap:wrap; gap:0 .35rem; }
 .rca-race-payouts details { margin-top:.5rem; }
+.rca-race-payouts>.rca-payout-disclosure { margin-top:0; }
+.rca-payout-disclosure>summary { min-height:44px; align-content:center; }
+.rca-payout-disclosure>summary:focus-visible { outline:3px solid #236dba; outline-offset:3px; border-radius:4px; }
 .rca-race-payouts li { padding:.25rem 0; font-size:.85rem; }
 @media(max-width:640px){
  .rca-all-result-table tbody tr { grid-template-columns:repeat(3,minmax(0,1fr)); }
