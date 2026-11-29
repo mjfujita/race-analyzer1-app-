@@ -139,7 +139,7 @@ export async function runOnDemand(config,state,{action,python,save,sync,launch,n
     for(const ack of acks)await action({action:'ack-command',...ack})
     state.pendingOnDemandAcks=[];await persist()
     status.cleanedScreenCopies=await cleanScreenCopies(join(config.stateDir,'evidence'),now())
-    status.cleanedDerivedCopies=await cleanDerivedCopies(config)
+    status.cleanedDerivedCopies=config.sourceIntegrity?.complete?await cleanDerivedCopies(config):0
     if(captures.length)await unlink(join(config.stateDir,'capture-input.json')).catch(()=>{})
   }catch{status.state='sync_failed';failures.push({code:'sync_failed',message:'送信できませんでした。ローカルの解析済み記録は保持しています。'})}
   state.lastRunAt=status.lastRunAt;await persist();await save(join(config.stateDir,'status.json'),status)

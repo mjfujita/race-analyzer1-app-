@@ -68,7 +68,7 @@ def install(config_path,start=False,only_when_open=None):
     plist=launch_dir/f'{LABEL}.plist'
     if plist.exists():
         control('stop');shutil.copy2(plist,target/f'{LABEL}.{stamp}.plist.backup')
-    on_demand=config.get('onlyWhenOpen') is True
+    on_demand=config.get('startupOnly') is True or config.get('onlyWhenOpen') is True
     definition={'Label':LABEL,'ProgramArguments':[node,str(runtime/'collector/run.mjs'),'daemon','--config',str(private)],
                 'WorkingDirectory':str(runtime),'RunAtLoad':not on_demand,'KeepAlive':not on_demand,'ThrottleInterval':30 if on_demand else 60,
                 'EnvironmentVariables':{'PATH':os.environ.get('PATH','/usr/bin:/bin'),'RACE_PYTHON':python,
