@@ -13,6 +13,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from pipeline.run import write_json
+from pipeline.ingest import race_date
 
 IMPORTED_PREFIXES={'BAC','KYI','UKC','SED','ZED','CYB','KAB','CHA','KKA','SKB','ZKB'}
 
@@ -66,10 +67,20 @@ def audit_history(db, extracted):
         if len(actual)!=1 or tuple(actual[0])!=values:raise ValueError('ZED/SED history import is incomplete or inconsistent')
     return {'expectedRows':len(expected),'verifiedRows':len(expected),'complete':True}
 
-def prepare(source,backend,output,inbox,python=None):
+def select_paci_paths(inbox,date=None):
+    paths=sorted(p for p in Path(inbox).iterdir() if p.is_file() and not p.is_symlink() and re.fullmatch(r'PACI\d{6}[^/]*\.zip',p.name,re.I))
+    if date is not None:
+        race_date(date)
+        paths=[p for p in paths if re.match(r'PACI(\d{6})',p.name,re.I)[1]==date[2:]]
+        # The PC can already hold an earlier partial and a later complete delivery.
+        # Preserve both raw files, but do not mix revisions of a single day's members.
+        paths=sorted(paths,key=lambda p:(p.stat().st_mtime_ns,p.stat().st_size,p.name),reverse=True)[:1]
+    return paths
+
+def prepare(source,backend,output,inbox,python=None,date=None):
     source=Path(source).expanduser().resolve(strict=True);backend=Path(backend).expanduser().resolve(strict=True)
     output=Path(output).expanduser().resolve();output.mkdir(parents=True,exist_ok=True);inbox=Path(inbox).expanduser()
-    paths=sorted(p for p in inbox.iterdir() if p.is_file() and not p.is_symlink() and re.fullmatch(r'PACI\d{6}[^/]*\.zip',p.name,re.I))
+    paths=select_paci_paths(inbox,date)
     if not paths:raise ValueError('PACI年月日.zip is not present in the input directory')
     if source==output/'race.db':raise ValueError('Original and prepared database must differ')
     python=python or backend/'venv/bin/python'
@@ -123,4 +134,5 @@ evaluate_all.main()
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--source-db',default=str(Path.home()/'projects/backend/race.db'));p.add_argument('--backend',default=str(Path.home()/'projects/backend'))
     p.add_argument('--output',default=str(Path(__file__).parent/'state/derived'));p.add_argument('--inbox',default=str(Path.home()/'Downloads'));p.add_argument('--python')
-    args=p.parse_args();print(json.dumps(prepare(args.source_db,args.backend,args.output,args.inbox,args.python),ensure_ascii=False))
+    p.add_argument('--date',help='Prepare only the latest retained PACI revision for this YYYYMMDD')
+    args=p.parse_args();print(json.dumps(prepare(args.source_db,args.backend,args.output,args.inbox,args.python,args.date),ensure_ascii=False))

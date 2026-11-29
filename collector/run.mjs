@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { capturePage, dueCaptures, hash, safeJrdbUrl, publicSource, CAPTURE_OFFSETS, postTimestamp } from './capture.mjs'
 import { discoverDayRaces } from './discovery.mjs'
+import { refreshDailySource } from './dailySource.mjs'
 
 const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'..')
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -137,15 +138,22 @@ async function downloadPublishedZips(page,config,date,state,nextDue){
 }
 async function cycle(page,config,state,force=false){
   const date=config.date??today();let races=JSON.parse(await python(['-m','collector.catalog','--source-db',config.sourceDb,'--date',date])).races
+  const captures=[],failures=[],completed=[],acknowledgements=[]
+  // A previously downloaded next-day PACI must be imported on day rollover,
+  // even when the download hash is already known and yesterday's audit passed.
+  if((!races.length||!config.sourceIntegrity?.complete)&&!config['no-prepare']){
+    try{const prepared=await refreshDailySource(config,date,python,saveJson,{force:!races.length})
+      if(prepared.changed){races=JSON.parse(await python(['-m','collector.catalog','--source-db',config.sourceDb,'--date',date])).races;state.pendingFullSync=true}
+    }catch{failures.push({code:'prepare_failed',message:'本日の配信ファイルを取り込めませんでした。以前のデータを保持しています。'})}
+  }
   const discovered=await json(join(config.stateDir,`catalog-${date}.json`),[])
   races=[...races,...discovered.filter(item=>!races.some(r=>r.raceId===item.raceId))]
   const nearCapture=races.some(r=>CAPTURE_OFFSETS.some(offset=>{const delta=postTimestamp(r)+offset*60000-Date.now();return delta>=-150000&&delta<=5*60000}))
   if(!races.length||(!nearCapture&&!config.race&&(force||Date.now()-Date.parse(state.lastDiscoveryAt??0)>30*60000))){
-    try{const newRaces=await discoverDayRaces(page,date,races);races.push(...newRaces);await saveJson(join(config.stateDir,`catalog-${date}.json`),[...discovered,...newRaces]);state.lastDiscoveryAt=new Date().toISOString()}catch{/* main capture reports auth state without deleting the known schedule */}
+    try{const newRaces=await discoverDayRaces(page,date,races);races.push(...newRaces);await saveJson(join(config.stateDir,`catalog-${date}.json`),[...discovered,...newRaces]);state.lastDiscoveryAt=new Date().toISOString()}catch(error){if(!races.length)failures.push(redactedFailure(error))}
   }
   if(config.race)races=races.filter(race=>race.raceId===config.race)
   let jobs=force?races.map(race=>({race,key:`manual:${race.raceId}:${Date.now()}`,offset:null})):dueCaptures(races,state.completed)
-  const captures=[],failures=[],completed=[],acknowledgements=[]
   if(config.syncToken&&!config['no-sync']){
     try{const pending=await companionAction(config,{action:'pull-commands'})
       for(const command of pending.commands??[]){
@@ -195,12 +203,8 @@ async function cycle(page,config,state,force=false){
     }catch(error){failures.push(redactedFailure(error))}
   }
   if((downloads||!config.sourceIntegrity?.complete)&&!config['no-prepare']&&!observationWindow){
-    try{const {readdir}=await import('node:fs/promises');const files=await readdir(config.downloads)
-      if(files.some(name=>/^PACI\d{6}/i.test(name))){
-        const prepared=JSON.parse(await python(['-m','collector.prepare','--source-db',config.originalSourceDb,'--output',join(config.stateDir,'derived'),'--inbox',config.downloads]))
-        config.sourceDb=prepared.preparedDb
-        config.sourceIntegrity=prepared.historyAudit
-      }
+    try{const prepared=await refreshDailySource(config,date,python,saveJson)
+      if(prepared.changed)state.pendingFullSync=true
     }catch(error){failures.push({...redactedFailure(error),code:'prepare_failed'})}
   }
   if(!config.sourceIntegrity?.complete)failures.push({code:'source_unverified',message:'過去成績の取込完全性が未確認です。正常完了として扱いません。'})
@@ -253,6 +257,8 @@ export async function main(){
   const prepared=await json(join(config.stateDir,'derived/prepared-source.json'),null)
   if(prepared&&!options['source-db']&&privateConfig.usePreparedSource!==false)config.sourceDb=prepared.preparedDb
   config.sourceIntegrity=prepared?.preparedDb===config.sourceDb?prepared.historyAudit??null:null
+  config.sourceDates=prepared?.preparedDb===config.sourceDb?prepared.dates??[]:[]
+  config.sourceArchiveSha=prepared?.preparedDb===config.sourceDb?prepared.archiveFingerprint??null:null
   const state=await json(join(config.stateDir,'state.json'),{completed:{},attempts:{},downloads:{}})
   const localModified=await stat(join(config.output,'market.sqlite')).then(s=>s.mtimeMs,()=>0)
   if(localModified>Date.parse(state.lastFullSyncAt??'1970-01-01'))state.pendingFullSync=true

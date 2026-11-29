@@ -175,6 +175,26 @@ button:disabled { cursor: not-allowed; }
 .rca-personal-group-probabilities { margin:12px 0; }
 
 .rca-group-probability .rca-group-contribution strong { display:inline; font-size:13px; margin:0; }
+.rca-group-compact-strength { font-size:13px; line-height:1.8; overflow-wrap:anywhere; }
+.rca-group-probability .rca-group-compact-strength strong { display:inline; font-size:13px; margin:0; }
+.rca-group-multiple { font-size:12px; line-height:1.8; padding:10px 0; border-bottom:1px solid #dce7ef; }
+.rca-group-probability .rca-group-multiple strong { display:inline; font-size:13px; margin:0; }
+.rca-adjustment-comparison { min-width:0; margin:16px 0; padding:14px; border:1px solid #cfe3f2; border-radius:12px; }
+.rca-adjustment-comparison h3,.rca-adjustment-comparison h4 { font-weight:750; margin-bottom:8px; }
+.rca-adjustment-selections { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:12px 0; }
+.rca-adjustment-selections>div { min-width:0; padding:10px; background:#f0f7fc; border-radius:8px; overflow-wrap:anywhere; }
+.rca-adjustment-comparison .rca-adjustment-table,.rca-calibration-table { width:100%; min-width:0; table-layout:fixed; }
+.rca-adjustment-comparison .rca-adjustment-table th,.rca-adjustment-comparison .rca-adjustment-table td,.rca-calibration-table th,.rca-calibration-table td { padding:10px 5px; overflow-wrap:anywhere; font-size:12px; }
+.rca-adjustment-table th:first-child { width:12%; }
+.rca-calibration-table th:first-child { width:24%; }
+.rca-calibration-range { white-space:nowrap; font-size:11px; }
+.rca-selection-probability,.rca-prediction-diagnosis { min-width:0; margin:16px 0; padding:14px; border:1px solid #cfe3f2; border-radius:12px; background:#f0f7fc; }
+.rca-selection-probability h3,.rca-prediction-diagnosis h3,.rca-classification-comparison h3 { font-size:15px; font-weight:750; margin-bottom:10px; }
+.rca-prediction-diagnosis li { margin:6px 0; overflow-wrap:anywhere; }
+.rca-probability-method,.rca-classification-comparison { margin:16px 0; min-width:0; }
+.rca-probability-method p,.rca-classification-comparison p { font-size:13px; line-height:1.8; margin:10px 0; }
+.rca-classification-comparison .rca-list-table { width:100%; min-width:0; table-layout:fixed; }
+.rca-classification-comparison .rca-list-table th,.rca-classification-comparison .rca-list-table td { padding:10px 5px; overflow-wrap:anywhere; }
 
 .rca-group-strength-metrics>div { background:#e4f1fd; border:1px solid #b8d6f0; }
 
@@ -278,4 +298,22 @@ button:disabled { cursor: not-allowed; }
  .rca-tendency-summary td[data-label="平均頭数"] { display:flex; flex-wrap:wrap; align-items:baseline; gap:.2rem .65rem; }
  .rca-tendency-summary td[data-label="平均頭数"]::before { display:inline; margin-bottom:0; }
  .rca-tendency-summary td[data-label="平均頭数"] small { display:inline; }
+}
+
+/* Keep full race dividends together below the three finishing positions. */
+.rca-all-result-table thead tr,.rca-all-result-table tbody tr { display:grid; grid-template-columns:minmax(9rem,1.1fr) repeat(3,minmax(0,1fr)); }
+.rca-all-result-table thead th:last-child { display:none; }
+.rca-all-result-table .rca-all-payout-cell { grid-column:1/-1; padding-top:0; }
+.rca-race-payouts { border:1px solid #dbe5ef; border-radius:12px; padding:.75rem; margin-bottom:.75rem; text-align:left; font-weight:normal; }
+.rca-race-payouts dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem 1rem; }
+.rca-race-payouts dl>div { min-width:0; }
+.rca-race-payouts dt { font-weight:700; color:#35546e; }
+.rca-race-payouts dd { margin:.15rem 0; font-size:.85rem; }
+.rca-race-payouts dd>div { display:flex; flex-wrap:wrap; gap:0 .35rem; }
+.rca-race-payouts details { margin-top:.5rem; }
+.rca-race-payouts li { padding:.25rem 0; font-size:.85rem; }
+@media(max-width:640px){
+ .rca-all-result-table tbody tr { grid-template-columns:repeat(3,minmax(0,1fr)); }
+ .rca-all-result-table .rca-all-payout-cell::before { display:none; }
+ .rca-race-payouts dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }

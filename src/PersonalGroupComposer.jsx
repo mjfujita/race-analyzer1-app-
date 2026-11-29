@@ -6,6 +6,9 @@ import {createPrediction} from './predictionJournal.js'
 import GroupSelectionNumbers from './GroupSelectionNumbers.jsx'
 import JournalHorseProbabilities from './JournalHorseProbabilities.jsx'
 import GroupProbabilitySummary from './GroupProbabilitySummary.jsx'
+import GroupSelectionProbability from './GroupSelectionProbability.jsx'
+import FrozenClassificationComparison from './FrozenClassificationComparison.jsx'
+import {frozenAssessment} from './groupSelectionReview.js'
 
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm max-w-full'
 const toggle = (list,value) => list.includes(value) ? list.filter(x => x !== value) : [...list,value]
@@ -17,6 +20,7 @@ export default function PersonalGroupComposer({ source, disabled, busy, onSave }
   const [axis,setAxis] = useState(''), [opponents,setOpponents] = useState([]), [position,setPosition] = useState(0)
   const [memo,setMemo] = useState(''), [error,setError] = useState('')
   const grouping = useMemo(() => groupOdds(source.field,source.snapshot.odds,source.threshold,source.boundaries),[source])
+  const assessment=useMemo(()=>frozenAssessment(source.probabilities,source.field),[source])
   const analysis = useMemo(() => {
     const result={}
     try {
@@ -57,6 +61,8 @@ export default function PersonalGroupComposer({ source, disabled, busy, onSave }
       <GroupSelectionNumbers grouping={grouping} slots={analysis.slots} type={type} excluded={source.excluded} box={method==='box'} />
       {analysis.error && <p role="alert" className="rca-error">{analysis.error}</p>}
       <p className="rca-notice" aria-live="polite"><strong>{analysis.tickets?.length??0}点</strong> · 重複する馬・買い目は除外</p>
+      {analysis.slots&&<GroupSelectionProbability grouping={grouping} assessment={assessment} slots={analysis.slots} type={type} excluded={source.excluded}/>}
+      {grouping.manual&&<FrozenClassificationComparison plan={{...source,grouping}}/>}
       <details open={Boolean(analysis.tickets?.length)}><summary>買い目を確認（{analysis.tickets?.length??0}点）</summary><div className="overflow-x-auto"><table className="rca-list-table" aria-label="私の予想の買い目"><thead><tr><th>買い目</th></tr></thead><tbody>{analysis.tickets?.map(t=><tr key={t.key}><th scope="row">{label(t)}</th></tr>)}</tbody></table></div></details>
       <label>予想メモ<textarea className={`${control} block w-full mt-2`} rows={3} maxLength={3500} placeholder="例：Bを勝ち候補、Aは2着。人気上位でも勝ち切れないと判断。" value={memo} onChange={e=>setMemo(e.target.value)} /></label>
       {error && <p role="alert" className="rca-error">{error}</p>}

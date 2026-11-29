@@ -17,15 +17,17 @@ export function summarizeGroupProbabilities(grouping,assessment,excluded=[]) {
     if (!horses.length) return {...base,status:'held',reason:'候補馬がいません。除外した馬を確認してください。'}
     if (!ready || horses.some(h=>!byNo.get(h.no)?.probabilities)) return {...base,status:'held',reason:'全出走馬の比較材料または着順確率が揃わないため、群の確率は判定保留です。'}
     const selected=new Set(horses.map(h=>h.no)), positions=[0,0,0]
-    let anyTop3=0
+    let anyTop3=0,firstTwo=0,multipleTop3=0
     for (const o of outcomes) {
       for(let i=0;i<3;i++) if(selected.has(o.order[i])) positions[i]+=o.probability
       if(o.order.some(no=>selected.has(no))) anyTop3+=o.probability
+      if(o.order.length>=2&&selected.has(o.order[0])&&selected.has(o.order[1]))firstTwo+=o.probability
+      if(o.order.filter(no=>selected.has(no)).length>=2)multipleTop3+=o.probability
     }
     const win=bounded(positions[0])
     const leaders=horses.map(h=>({no:h.no,name:h.name,win:byNo.get(h.no).probabilities.win}))
       .sort((a,b)=>b.win-a.win || a.no-b.no).map(h=>({...h,share:win>0?bounded(h.win/win):null}))
-    return {...base,status:'ready',win,second:bounded(positions[1]),third:bounded(positions[2]),anyTop3:bounded(anyTop3),
+    return {...base,status:'ready',win,second:bounded(positions[1]),third:bounded(positions[2]),anyTop3:bounded(anyTop3),firstTwo:bounded(firstTwo),multipleTop3:bounded(multipleTop3),
       averageWin:win/horses.length,baselineWin:horses.length/active.length,relativeWin:win/(horses.length/active.length),leaders}
   })
 }

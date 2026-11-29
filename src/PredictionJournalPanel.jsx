@@ -7,6 +7,11 @@ import RacePredictionResultsList from './RacePredictionResultsList.jsx'
 import {journalPlans} from './racePredictionResults.js'
 import JournalHorseProbabilities from './JournalHorseProbabilities.jsx'
 import GroupProbabilitySummary from './GroupProbabilitySummary.jsx'
+import PredictionDiagnosis from './PredictionDiagnosis.jsx'
+import FrozenClassificationComparison from './FrozenClassificationComparison.jsx'
+import GroupSelectionProbability from './GroupSelectionProbability.jsx'
+import {frozenAssessment} from './groupSelectionReview.js'
+import {useMemo} from 'react'
 const yen=p=>p===null?'未登録':`${p.toLocaleString('ja-JP')}円`
 const control='rounded-lg border border-slate-300 bg-white px-3 py-2 max-w-full'
 
@@ -17,6 +22,7 @@ export default function PredictionJournalPanel({journal,race,field,legacy=[],clo
   const officialFor=id=>id===String(race.id)?officialJournalResult(race,cloud?.observations)??journal.remote.official?.find(r=>r.raceId===id):journal.remote.official?.find(r=>r.raceId===id)
   const resultFor=id=>resolvedResult(latestResult(journal.data.results,id),officialFor(id))
   const result=resultFor(String(race.id)),view=plan?reviewPrediction(plan,result):null
+  const frozen=useMemo(()=>plan?frozenAssessment(plan.probabilities,plan.field):null,[plan])
   const registration=latestGroupRegistration(journal.registrations,String(race.id)),groupResult=reviewRegisteredGroups(registration,result)
   const confirmed=plan&&journal.remote.receipts[plan.id]
   const preRace=confirmed&&Date.parse(confirmed)>=Date.parse(plan.createdAt)&&Date.parse(confirmed)<Date.parse(raceTimestamp(plan.race,plan.race.postTime))
@@ -30,16 +36,19 @@ export default function PredictionJournalPanel({journal,race,field,legacy=[],clo
         <div className="rca-result-comparison" role="group" aria-label="このレースの予想と結果"><section aria-label="保存した予想"><h3>予想（保存時）</h3><strong>予想 {view.pattern}</strong><p>{view.positions.map(p=>p.horses.map(h=>h.no).join('・')).join(plan.type==='3連複'?' − ':' → ')}</p></section><section aria-label="このレースの結果"><h3>結果（登録グループ）</h3><RegisteredResult review={groupResult}/><p>{result?.numbers.join(' → ')??'着順未取得'}</p>{view.state==='ready'&&<p>{view.hit?'買い目にあり':'買い目になし'}</p>}</section></div>
 
         <p className="rca-muted">{preRace?'発走前のクラウド受付あり':confirmed?'事後記録・過去検証':'発走前の受付未確認'} · 記録 {formatRaceTime(plan.createdAt)}</p>
+        <PredictionDiagnosis diagnosis={view.diagnosis}/>
         <div className="rca-journal-slots">{view.positions.map(p=><div key={p.position}><strong>{plan.type==='3連複'?`${p.position}頭目`:`${p.position}着`} {p.labels.join('・')}群 · {p.horses.length}頭</strong><p>{p.horses.map(h=>`${h.no} ${h.name}`).join(' ／ ')}</p></div>)}</div>
         <p>確定払戻（100円あたり）：{yen(view.payout)}</p><p className="rca-muted">結果の組み合わせに対して登録された確定払戻です。実際の受取額・回収率ではありません。</p>
         {plan.note&&<p className="whitespace-pre-wrap">{plan.note}</p>}
         <details><summary>保存した買い目・グループ・確率</summary><p>観測 {formatRaceTime(plan.snapshot.observedAt)} ／ 取得 {formatRaceTime(plan.snapshot.retrievedAt)}</p>
+          <GroupSelectionProbability grouping={plan.grouping} assessment={frozen} slots={plan.slots} type={plan.type} excluded={plan.excluded}/>
           {plan.grouping.groups.map(g=><p key={g.label}>{g.label}群（{g.horses.length}頭）：{g.horses.map(h=>`${h.no} ${h.name}`).join(' ／ ')}</p>)}
           {plan.probabilities?.groups.map(g=><GroupProbabilitySummary key={g.label} summary={g}/>)}
           <JournalHorseProbabilities rows={plan.probabilities?.horses} grouping={plan.grouping}/>
           <p className="rca-muted">確率は保存時点のモデル試算です。結果に合わせた再計算はしません。</p>
           <ul className="rca-journal-tickets">{plan.tickets.map(t=><li key={t.key}>{t.numbers.join(plan.type==='3連複'?'−':'→')}</li>)}</ul>
         </details>
+        <FrozenClassificationComparison plan={plan} result={result}/>
       </>}
     </section>}
     <ResultEditor key={`${race.id}:${latestResult(journal.data.results,String(race.id))?.id??officialFor(String(race.id))?.id??'new'}`} race={race} field={field} previous={latestResult(journal.data.results,String(race.id))} official={officialFor(String(race.id))} busy={journal.busy||journal.loading} onSave={journal.save}/>

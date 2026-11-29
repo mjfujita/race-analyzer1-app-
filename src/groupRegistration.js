@@ -23,7 +23,7 @@ export function createGroupRegistration(input,createdAt=new Date().toISOString()
     ||probabilities.asOf!==null&&(!validTimestamp(probabilities.asOf)||Date.parse(probabilities.asOf)>Date.parse(createdAt)))fail('確率の参照時点を確認してください。')
   if(new Set(probabilities.groups.map(g=>g.label)).size!==probabilities.groups.length||probabilities.groups.some(g=>!grouping.groups.some(group=>g.label===group.label))
     ||new Set(probabilities.horses.map(h=>h.no)).size!==probabilities.horses.length||probabilities.horses.some(h=>!field.some(f=>h.no===f.no)))fail('確率の対象馬・グループが一致しません。')
-  for(const row of [...probabilities.groups,...probabilities.horses])for(const key of ['win','second','third','top3','anyTop3'])if(row[key]!=null&&(!Number.isFinite(row[key])||row[key]<0||row[key]>1))fail('確率の形式が不正です。')
+  for(const row of [...probabilities.groups,...probabilities.horses])for(const key of ['win','second','third','top3','anyTop3','firstTwo','multipleTop3'])if(row[key]!=null&&(!Number.isFinite(row[key])||row[key]<0||row[key]>1))fail('確率の形式が不正です。')
   return clone({schemaVersion:1,kind:'group-registration',id,createdAt,race:{id:String(race.id),raceDate:journalDate(race),name:race.name??'',place:race.place??'',raceNo:race.raceNo??null,postTime:race.postTime},
     field:field.map(h=>({no:h.no,name:h.name})),snapshot:{id:snapshot.id,kind:snapshot.kind,raceId:String(race.id),raceDate:journalDate(race),observedAt:snapshot.observedAt,retrievedAt:snapshot.retrievedAt,odds:snapshot.odds},grouping,probabilities,replacesId})
 }
