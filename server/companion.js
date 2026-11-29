@@ -254,13 +254,13 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
   }
   async function getCatalog() {
     const date=japanRaceDay(now())
-    // A PACI pack can arrive the day before the meeting. Do not hide it behind today's date.
-    // Keep complete meetings: the general 36-row list may contain only part of the older day.
-    const [current,recent]=await Promise.all([availableRaces(date),availableRaces()])
-    const latestDate=recent[0]?.raceDate
-    const rows=new Map([...current,...recent.filter(race=>race.raceDate===latestDate)]
-      .map(race=>[`${race.raceDate}:${race.id}`,race]))
-    return {schemaVersion:1,date,availableRaces:[...rows.values()].sort((a,b)=>b.raceDate.localeCompare(a.raceDate)
+    // Read each indexed meeting separately. The general 36-race feed can cut
+    // yesterday in half, and retaining only its latest date hides saved work.
+    const days=(await list(`${prefix}/race-index`,{limit:8,order:'desc'}))
+      .map(row=>row.name).filter(day=>/^\d{8}$/.test(day))
+    const meetings=new Map()
+    await forEachBounded(days,3,async day=>{meetings.set(day,await availableRaces(day))})
+    return {schemaVersion:1,date,availableRaces:[...meetings.values()].flat().sort((a,b)=>b.raceDate.localeCompare(a.raceDate)
       ||String(a.postTime??'').localeCompare(String(b.postTime??''))||a.id.localeCompare(b.id))}
   }
   async function getRaceProgress({raceDate}){

@@ -514,3 +514,22 @@ test('catalog includes a complete upcoming meeting before race day while dashboa
   assert.ok(dashboard.races.every(r=>r.raceDate==='20261127'))
   assert.deepEqual([...store.files],before)
 })
+
+test('catalog retains complete past meetings after rollover without the general feed truncating yesterday',async()=>{
+  const now=Date.parse('2026-11-30T00:00:00Z'),store=memoryStore()
+  const service=createCompanionService({store,ownerId,now:()=>now})
+  for(const [day,venues] of [['20261128',['03','05','08']],['20261129',['05','08']],['20261130',['05']]]) {
+    const races=venues.flatMap(placeCode=>Array.from({length:12},(_,i)=>{
+      const id=`${placeCode}${day.slice(2)}${String(i+1).padStart(2,'0')}`
+      return {raceId:id,raceDate:day,race:{id,raceDate:day,placeCode,raceNo:i+1,fieldSize:2,postTime:'1000',horses:[{no:1},{no:2}]},snapshots:[],observations:[]}
+    }))
+    for(let i=0;i<races.length;i+=4)await service.ingestBundle({schemaVersion:1,kind:'race-companion-bundle',generatedAt:new Date(now).toISOString(),status:{state:'ready'},races:races.slice(i,i+4)})
+  }
+  const before=structuredClone([...store.files])
+  const catalog=await service.getCatalog()
+  assert.equal(catalog.availableRaces.length,72)
+  assert.deepEqual(['20261128','20261129','20261130'].map(day=>catalog.availableRaces.filter(r=>r.raceDate===day).length),[36,24,12])
+  assert.deepEqual(new Set(catalog.availableRaces.map(r=>`${r.raceDate}:${r.id}`)).size,72)
+  assert.equal((await service.getDashboard()).races.length,12)
+  assert.deepEqual([...store.files],before)
+})

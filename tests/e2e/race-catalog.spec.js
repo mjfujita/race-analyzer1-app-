@@ -5,8 +5,10 @@ import {race,horses} from '../../dev/fixtures.js'
 import {createDeviceAuth,createDeviceHandler,checkDeviceOrigin} from '../../server/deviceAuth.js'
 import {createCompanionService,createCompanionHandler} from '../../server/companion.js'
 import {memoryStore,request} from '../fixtures/companion.js'
+import {createPrediction,createJournalResult} from '../../src/predictionJournal.js'
+import {createGroupRegistration} from '../../src/groupRegistration.js'
 
-async function connect(page,{stamp='2026-11-23T00:00:00Z',result=false,meetingDate='20261123'}={}){
+async function connect(page,{stamp='2026-11-23T00:00:00Z',result=false,meetingDate='20261123',beforeOpen}={}){
   const ownerId='synthetic-catalog-owner',store=memoryStore()
   const auth=createDeviceAuth({store,ownerId,authenticateAccount:async()=>({id:ownerId})})
   const device=createDeviceHandler({auth,createDbUrl:async()=>'/fixture-old-paci.gz'})
@@ -20,6 +22,7 @@ async function connect(page,{stamp='2026-11-23T00:00:00Z',result=false,meetingDa
       name:`${placeCode==='05'?'東京':'福島'}の当日レース${i+1}`,distance:1600,postTime:`${String(9+Math.floor(i/2)).padStart(2,'0')}${i%2?'30':'00'}`,horses},snapshots:[],observations:[],...(result&&placeCode==='05'&&i===0?{context:{raceId:id,raceDate:'20261123',retrievedAt:'2026-11-23T00:05:00Z',horses:horses.map(h=>({horseNo:h.no})),results:[{horseNo:2,rank:1},{horseNo:1,rank:2},{horseNo:3,rank:3}]}}:{})}
   }))
   await service.ingestBundle({schemaVersion:1,kind:'race-companion-bundle',generatedAt:stamp,status:{state:'ready'},races})
+  await beforeOpen?.({service,races,store,ownerId})
   const SQL=await initSqlJs(),db=new SQL.Database()
   db.run(`CREATE TABLE jrdb_races (race_key TEXT,race_date TEXT,place_code TEXT,race_no INTEGER,post_time TEXT,distance INTEGER,surface_code TEXT,grade TEXT,field_size INTEGER,race_name TEXT);
     INSERT INTO jrdb_races VALUES ('OLD260101','20261115','03',1,'0940',1150,'2','',2,'保存済みの過去レース');
@@ -160,4 +163,41 @@ test('tomorrow is selectable with an old cached PACI database and a failed dashb
   await expect(page.getByRole('button',{name:'開催一覧を再取得',exact:true})).toBeEnabled()
   await expect(page.getByLabel('開催日')).toHaveValue('20261115')
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
+test('yesterday remains selectable after rollover and restores saved predictions, registered groups and results from cloud',async({page})=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message))
+  let service,store,original,records
+  const control=await connect(page,{stamp:'2026-11-30T00:00:00Z',meetingDate:'20261129',beforeOpen:async setup=>{
+    ;({service,store}=setup)
+    const current=setup.races.filter(r=>r.race.placeCode==='05').map(r=>({...r,raceDate:'20261130',race:{...r.race,raceDate:'20261130',name:'今日のレース'}}))
+    await service.ingestBundle({schemaVersion:1,kind:'race-companion-bundle',generatedAt:'2026-11-30T00:00:00Z',status:{state:'ready'},races:current})
+    const race=setup.races.find(r=>r.race.placeCode==='05').race
+    const snapshot={schemaVersion:2,id:'yesterday-odds',raceId:race.id,raceDate:race.raceDate,kind:'observed',time:'08:40',observedAt:'2026-11-28T23:40:00Z',sourcePublishedAt:'2026-11-28T23:40:00Z',retrievedAt:'2026-11-28T23:41:00Z',source:'synthetic-history',revisionOf:null,odds:{1:3,2:3.5,3:8,4:9,5:20,6:25,7:80,8:100}}
+    await service.ingestBundle({schemaVersion:1,kind:'race-companion-bundle',generatedAt:'2026-11-30T00:00:00Z',status:{state:'ready'},races:[{...setup.races.find(r=>r.race.placeCode==='05'),snapshots:[snapshot]}]})
+    const input={race,field:horses.map(({no,name})=>({no,name})),snapshot}
+    records={prediction:createPrediction({...input,type:'3連単',slots:[['A'],['B'],['C']],note:'昨日保存した予想'},'2026-11-28T23:45:00Z','yesterday-prediction'),
+      registration:createGroupRegistration(input,'2026-11-28T23:44:00Z','yesterday-groups'),
+      result:createJournalResult({raceId:race.id,raceDate:race.raceDate,numbers:[1,3,5],payouts:[{type:'3連単',per100:10050}]},'2026-11-29T00:10:00Z','yesterday-result')}
+    await service.saveJournalRecord(records.prediction);await service.saveGroupRegistration(records.registration);await service.saveJournalRecord(records.result)
+    original=structuredClone([...store.files])
+  }})
+  control.release()
+  await expect(page.getByLabel('開催日').getByRole('option')).toHaveText(['2026/11/30 (月) (12R)','2026/11/29 (日) (24R)','2026/11/15 (日) (1R)'])
+  await page.getByLabel('開催日').selectOption('20261129')
+  await expect(page.getByRole('button',{name:/のレース情報$/})).toHaveCount(24)
+  await page.getByRole('button',{name:'東京1R 東京の当日レース1のレース情報',exact:true}).click()
+  await page.getByRole('navigation',{name:'選択中のレースの分析'}).getByRole('button',{name:'予想・結果',exact:true}).click()
+  await page.getByRole('button',{name:'選択レースの予想・照合',exact:true}).click()
+  const saved=page.getByRole('region',{name:'保存したグループ判断'})
+  await expect(saved).toContainText('昨日保存した予想')
+  await expect(saved.getByRole('region',{name:'保存した予想'})).toContainText('A → B → C')
+  await expect(saved.getByRole('region',{name:'このレースの結果'})).toContainText('A → B → C')
+  await expect(saved).toContainText('10,050円')
+  const restored=await service.getPredictionJournal({raceDate:'20261129'})
+  expect(restored.predictions).toEqual([records.prediction]);expect(restored.registrations).toEqual([records.registration]);expect(restored.results).toEqual([records.result])
+  expect([...store.files].filter(([path])=>!path.endsWith('/viewer-activity.json'))).toEqual(original.filter(([path])=>!path.endsWith('/viewer-activity.json')))
+  expect(errors).toEqual([])
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.screenshot({path:'.qa/retained-prediction-mobile.png',fullPage:true})
 })
