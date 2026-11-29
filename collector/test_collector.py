@@ -1,5 +1,6 @@
 import copy
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -7,12 +8,24 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 from collector.persist import persist, bundle
-from collector.prepare import extract_paci, audit_history, prepare
+from collector.prepare import extract_paci, audit_history, prepare, select_paci_paths
 from pipeline.ingest import validate_snapshot, open_store, append_observations
 from pipeline.ledger import validate_ledger
 from pipeline.test_pipeline import snapshot_fixture, ledger_fixture
 
 class CaptureTests(unittest.TestCase):
+    def test_daily_archive_selection_preserves_revisions_and_excludes_other_days(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            for name,stamp in [('PACI261129-partial.zip',100),('PACI261129-complete.zip',200),('PACI261128.zip',300)]:
+                path=root/name;path.write_bytes(name.encode());os.utime(path,(stamp,stamp))
+            (root/'PACI261129-link.zip').symlink_to(root/'PACI261128.zip')
+            self.assertEqual([p.name for p in select_paci_paths(root,'20261129')],['PACI261129-complete.zip'])
+            self.assertEqual(len(select_paci_paths(root)),3)
+            self.assertEqual(select_paci_paths(root,'20261130'),[])
+            self.assertEqual((root/'PACI261129-partial.zip').read_bytes(),b'PACI261129-partial.zip')
+            with self.assertRaises(ValueError):select_paci_paths(root,'20261340')
+
     def history_row(self):
         row=bytearray(b' '*374)
         for a,b,value in [(0,8,b'05265303'),(10,18,b'24100001'),(18,26,b'20261114'),(62,66,b'1600'),(130,132,b'14'),(140,142,b'02')]:row[a:b]=value

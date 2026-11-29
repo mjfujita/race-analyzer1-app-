@@ -2,7 +2,8 @@ import { safeJrdbUrl } from './capture.mjs'
 
 /** Follow links actually published by the member page; do not fabricate race IDs. */
 export async function discoverDayRaces(page,date,known=[]){
-  await page.goto('https://jrdb.com/member/',{waitUntil:'domcontentloaded',timeout:30000})
+  const response=await page.goto('https://jrdb.com/member/',{waitUntil:'domcontentloaded',timeout:30000})
+  if(response&&[401,403].includes(response.status()))throw Object.assign(new Error('JRDBのログインを確認してください。'),{code:'auth_required'})
   const candidates=await page.locator('a[href]').evaluateAll(links=>links.map(link=>link.href))
   const urls=[]
   for(const value of candidates){try{const url=safeJrdbUrl(value);const match=/\/n_live_(\d{8})_([0-9a-f]{8})\.html$/i.exec(url.pathname)
