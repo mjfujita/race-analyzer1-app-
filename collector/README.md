@@ -7,7 +7,7 @@
 秘密JSONを0600で作成し、`jrdbUser`、`jrdbPassword`、`syncToken`、`syncUrl` を設定する。環境変数 `JRDB_USER`、`JRDB_PASSWORD`、`COMPANION_TOKEN` でも指定できる。秘密ファイルはGitに入れない。
 
 ```bash
-npx playwright install chromium --no-shell
+npx playwright install chromium
 node collector/run.mjs once --config /private/path/config.json --date 20261115 --race 08265411 --no-sync
 node collector/run.mjs daemon --config /private/path/config.json
 ```
@@ -25,7 +25,7 @@ python3 -m collector.service stop
 python3 -m collector.service start
 ```
 
-`~/Library/Application Support/RaceAnalyzer/` に最小実行コード、Playwright依存、専用Chromiumとそのプロファイル、0600設定・記録を配置する。インストーラーは既存サービスを切り替える前にChromiumを取得する。LaunchAgentはログイン中のMacで動く。Mac停止・スリープ中は巡回しない。前の実行コードとplistバックアップを残す。再インストール時に既存の学習記録を上書きしない。
+`~/Library/Application Support/RaceAnalyzer/` に最小実行コード、Playwright依存、専用Chromiumとそのプロファイル、0600設定・記録を配置する。インストーラーは既存サービスを切り替える前にChromiumとheadless shellを取得する。常駐取得は画面表示のない専用headless shellを使用し、30分を経過したら巡回完了後にブラウザを閉じて再起動する。取得済み記録と専用プロファイルを引き継ぐ。ログインと `--headful` は専用Chromiumで画面を表示する。LaunchAgentはログイン中のMacで動く。Mac停止・スリープ中は巡回しない。前の実行コードとplistバックアップを残す。再インストール時に既存の学習記録を上書きしない。
 
 プロファイル認証の追加が必要な場合は `node collector/run.mjs login --config ...` を実行して専用ブラウザでログインする。常駐サービスと同じChromiumを使う場合は `PLAYWRIGHT_BROWSERS_PATH="$HOME/Library/Application Support/RaceAnalyzer/browsers"` を指定する。旧版からの初回切り替え時は新しいChromiumプロファイルを使用する。認証失敗はstatusへ記録する。ログへパスワード・Cookie・session queryを出さない。
 

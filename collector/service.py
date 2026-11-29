@@ -37,7 +37,7 @@ def install(config_path,start=False):
     playwright_cli=ROOT/'node_modules/playwright/cli.js'
     if not playwright_cli.is_file():raise ValueError('Run npm ci before installing companion')
     subprocess.run(
-        [node,str(playwright_cli),'install','chromium','--no-shell'],
+        [node,str(playwright_cli),'install','chromium'],
         cwd=ROOT,env={**os.environ,'PLAYWRIGHT_BROWSERS_PATH':browsers_path},
         stdout=sys.stderr,check=True,
     )
