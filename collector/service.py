@@ -27,10 +27,11 @@ def control(action,home=None):
         return subprocess.run(['launchctl','kickstart',f'{domain}/{LABEL}']).returncode
     raise ValueError('Unknown service action')
 
-def install(config_path,start=False):
+def install(config_path,start=False,only_when_open=None):
     config_path=Path(config_path).expanduser().resolve(strict=True)
     if config_path.stat().st_mode&0o077:raise ValueError('Config must be mode 0600')
     config=json.loads(config_path.read_text());node=shutil.which('node');python=shutil.which('python3')
+    if only_when_open is not None:config['onlyWhenOpen']=only_when_open
     if not node or not python:raise ValueError('Node and Python 3 must be installed')
     target=Path.home()/'Library/Application Support/RaceAnalyzer';target.mkdir(parents=True,exist_ok=True);target.chmod(0o700)
     browsers_path=str(target/'browsers')
@@ -67,11 +68,13 @@ def install(config_path,start=False):
     plist=launch_dir/f'{LABEL}.plist'
     if plist.exists():
         control('stop');shutil.copy2(plist,target/f'{LABEL}.{stamp}.plist.backup')
+    on_demand=config.get('onlyWhenOpen') is True
     definition={'Label':LABEL,'ProgramArguments':[node,str(runtime/'collector/run.mjs'),'daemon','--config',str(private)],
-                'WorkingDirectory':str(runtime),'RunAtLoad':True,'KeepAlive':True,'ThrottleInterval':60,
+                'WorkingDirectory':str(runtime),'RunAtLoad':not on_demand,'KeepAlive':not on_demand,'ThrottleInterval':30 if on_demand else 60,
                 'EnvironmentVariables':{'PATH':os.environ.get('PATH','/usr/bin:/bin'),'RACE_PYTHON':python,
                                         'PLAYWRIGHT_BROWSERS_PATH':browsers_path},
                 'StandardOutPath':str(target/'logs/companion.log'),'StandardErrorPath':str(target/'logs/companion-error.log')}
+    if on_demand:definition['StartInterval']=30
     with plist.open('wb') as stream:plistlib.dump(definition,stream)
     plist.chmod(0o600)
     for log in ('companion.log','companion-error.log'):
@@ -83,8 +86,9 @@ def install(config_path,start=False):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('action',choices=['install','status','stop','start']);p.add_argument('--config');p.add_argument('--start',action='store_true')
+    p.add_argument('--only-when-open',action='store_true',default=None)
     args=p.parse_args()
     if args.action=='install':
         if not args.config:p.error('install requires --config')
-        print(json.dumps(install(args.config,args.start),ensure_ascii=False))
+        print(json.dumps(install(args.config,args.start,args.only_when_open),ensure_ascii=False))
     else:raise SystemExit(control(args.action))

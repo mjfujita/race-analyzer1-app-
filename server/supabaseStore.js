@@ -37,5 +37,15 @@ export function createSupabaseObjectStore(client, bucket = 'race-research') {
     }
     return rows
   }
-  return { get, putImmutable, list }
+  async function putViewerActivity(path, value) {
+    ensurePath(path)
+    if (!/^[A-Za-z0-9_-]{1,100}\/v1\/viewer-activity\.json$/.test(path)) {
+      throw new ApiError(400, 'invalid_path', '利用状態の保存先が不正です。')
+    }
+    const { error } = await storage.upload(path, JSON.stringify(value), {
+      contentType: 'application/json', upsert: true, cacheControl: '0',
+    })
+    if (error) throw new ApiError(503, 'storage_unavailable', '利用状態を通知できませんでした。')
+  }
+  return { get, putImmutable, list, putViewerActivity }
 }

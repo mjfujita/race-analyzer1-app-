@@ -3,7 +3,71 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runCollectorBrowser } from '../collector/run.mjs'
+import { runCollectorBrowser, saveJson } from '../collector/run.mjs'
+
+test('an unopened site exits without launching a browser or changing pending data', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'collector-idle-'))
+  const state = { pendingFullSync: true, completed: { saved: true } }
+  const before = structuredClone(state)
+  try {
+    await saveJson(join(directory, 'status.json'), { lastFullSyncAt: '2026-11-28T00:00:00Z' })
+    const config = { onlyWhenOpen: true, stateDir: directory, output: directory }
+    for (let run = 0; run < 2; run++) {
+      await runCollectorBrowser(config, { mode: 'daemon' }, state, {
+        checkActivity: async () => ({ active: false }),
+        launch: async () => assert.fail('an inactive site must never launch Chromium'),
+        runCycle: async () => assert.fail('an inactive site must never run the pipeline'),
+      })
+    }
+    const status = JSON.parse(await readFile(join(directory, 'status.json'), 'utf8'))
+    assert.equal(status.state, 'idle')
+    assert.equal(status.runMode, 'viewer-driven')
+    assert.equal(status.lastFullSyncAt, '2026-11-28T00:00:00Z')
+    assert.deepEqual(state, before)
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('viewer expiry closes the browser after a complete cycle and returns from the daemon', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'collector-expiry-'))
+  let checks = 0, cycles = 0, closes = 0, inCycle = false
+  try {
+    await runCollectorBrowser({ onlyWhenOpen: true, stateDir: directory, output: directory }, { mode: 'daemon' }, {}, {
+      checkActivity: async () => ({ active: ++checks === 1 }),
+      pause: async () => {},
+      launch: async () => ({ pages: () => [{ isClosed: () => false }], close: async () => {
+        assert.equal(inCycle, false); closes++
+      } }),
+      runCycle: async () => { inCycle = true; cycles++; await Promise.resolve(); inCycle = false },
+    })
+    assert.equal(checks, 2)
+    assert.equal(cycles, 1)
+    assert.equal(closes, 1)
+    assert.equal(JSON.parse(await readFile(join(directory, 'status.json'), 'utf8')).state, 'idle')
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('activity lookup failure and malformed activity both fail closed', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'collector-offline-'))
+  try {
+    for (const checkActivity of [async () => { throw new Error('sensitive network diagnostic') }, async () => ({ active: 'true' })]) {
+      await runCollectorBrowser({ onlyWhenOpen: true, stateDir: directory, output: directory }, { mode: 'daemon' }, {}, {
+        checkActivity,
+        launch: async () => assert.fail('unconfirmed activity must never launch Chromium'),
+      })
+      assert.ok(!await readFile(join(directory, 'status.json'), 'utf8').then(text => text.includes('sensitive')))
+    }
+  } finally { await rm(directory, { recursive: true, force: true }) }
+})
+
+test('manual one-shot still works in viewer-driven configuration without a viewer lookup', async () => {
+  let cycles = 0
+  await runCollectorBrowser({ onlyWhenOpen: true }, { mode: 'once' }, {}, {
+    checkActivity: async () => assert.fail('manual capture must not depend on an open viewer'),
+    launch: async () => ({ pages: () => [{ isClosed: () => false }], close: async () => {} }),
+    runCycle: async () => { cycles++ },
+  })
+  assert.equal(cycles, 1)
+})
 
 test('daemon closes an aged browser between cycles and preserves the same collector state and profile', async () => {
   let clock = 0, activeCycle = false

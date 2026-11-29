@@ -246,6 +246,7 @@ export async function runCollectorBrowser(config, options, state, {
   runCycle = cycle,
   pause = sleep,
   now = Date.now,
+  checkActivity = settings => companionAction(settings, { action: 'viewer-activity' }),
 } = {}) {
   const headless = options.mode !== 'login' && !options.headful
   const httpCredentials = config.jrdbUser && config.jrdbPassword
@@ -263,6 +264,29 @@ export async function runCollectorBrowser(config, options, state, {
   process.once('SIGINT', stop)
   try {
     do {
+      if (options.mode === 'daemon' && config.onlyWhenOpen === true) {
+        let activity
+        try { activity = await checkActivity(config) } catch { activity = null }
+        if (activity?.active !== true) {
+          if (context) await context.close()
+          context = undefined
+          const path = join(config.stateDir, 'status.json')
+          const previous = await json(path, {})
+          const message = activity
+            ? 'Race Analyzerを開くと取得を開始します。'
+            : 'サイトの利用状態を確認できないため、取得を停止しています。'
+          if (previous.state !== 'idle' || previous.runMode !== 'viewer-driven' || previous.message !== message) {
+            const status = { ...previous, state: 'idle', runMode: 'viewer-driven', message,
+              pausedAt: new Date().toISOString() }
+            await saveJson(path, status)
+            try {
+              const bundle = await json(join(config.output, 'companion.bundle.json'))
+              await synchronize({ ...bundle, races: [], models: null, forecastReview: null, status }, config, 5000)
+            } catch { /* The local pause is effective even when its status cannot be uploaded. */ }
+          }
+          return
+        }
+      }
       // Rotate after a completed cycle so browser memory cannot accumulate all day.
       if (!context || page.isClosed() || now() - openedAt >= maxBrowserAge) {
         if (context) await context.close()
