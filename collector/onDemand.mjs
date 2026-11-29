@@ -123,6 +123,8 @@ export async function runOnDemand(config,state,{action,python,save,sync,launch,n
   try{
     if(jobs.length){
       status.state='capturing';await save(join(config.stateDir,'status.json'),status)
+      const prior=JSON.parse(await readFile(join(config.output,'companion.bundle.json'),'utf8'))
+      await sync({...prior,generatedAt:new Date(now()).toISOString(),status,races:[],models:null,forecastReview:null},{changed:true,persistState:persist})
       context=await launch(config.profile,{headless:true,acceptDownloads:false,...(config.jrdbUser&&config.jrdbPassword?{httpCredentials:{username:config.jrdbUser,password:config.jrdbPassword,origin:'https://jrdb.com'}}:{})})
       const page=context.pages()[0]??await context.newPage()
       for(const {race,requested} of jobs){

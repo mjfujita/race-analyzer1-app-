@@ -87,6 +87,13 @@ test('collection status remains readable on desktop and mobile, including idle, 
     })
     await expect(page.getByText('サイトの利用待ち', { exact: true })).toBeVisible()
     await expect(page.getByText('しばらく応答がありません', { exact: true })).toHaveCount(0)
+    await page.evaluate(() => globalThis.renderViewerPanel({data:{status:{state:'capturing',runMode:'startup-only',lastRunAt:'2026-01-01T00:00:00Z'}}}))
+    await expect(page.getByText('起動時の取得中',{exact:true})).toBeVisible()
+    await page.evaluate(() => globalThis.renderViewerPanel({data:{status:{state:'partial',runMode:'startup-only',lastRunAt:'2026-01-01T00:00:00Z'}}}))
+    await expect(page.getByText('一部未取得・手動で再取得',{exact:true})).toBeVisible()
+    await page.evaluate(() => globalThis.renderViewerPanel({data:{status:{state:'completed',runMode:'startup-only',lastRunAt:'2026-01-01T00:00:00Z'}}}))
+    await expect(page.getByText('起動時の取得を終了・待機',{exact:true})).toBeVisible()
+
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.screenshot({ path: `.qa/viewer-status-${width}.png`, fullPage: true })
     await page.evaluate(() => globalThis.renderViewerPanel({ loading: true, data: {} }))

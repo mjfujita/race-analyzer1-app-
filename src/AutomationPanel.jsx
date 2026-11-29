@@ -28,11 +28,12 @@ export default function AutomationPanel({ sync, onRefresh, onSelectRace, view = 
   const models = payload.models?.runtimeModel
   const available = payload.availableRaces ?? []
   const last = status.lastRunAt ?? status.updatedAt ?? status.generatedAt
-  const viewerIdle = status.runMode === 'startup-only' || status.runMode === 'viewer-driven' && status.state === 'idle'
-  const stale = !viewerIdle && last && Date.now() - Date.parse(last) > 10 * 60000
+  const startupMode=status.runMode==='startup-only'
+  const viewerIdle = startupMode&&['completed','idle'].includes(status.state) || status.runMode === 'viewer-driven' && status.state === 'idle'
+  const stale = !startupMode && !viewerIdle && last && Date.now() - Date.parse(last) > 10 * 60000
   const syncFailed = status.sync?.code === 'sync_failed' || status.sync?.state === 'failed' || status.state === 'sync_failed'
     || (Array.isArray(status.failures) && status.failures.some(item => item?.code === 'sync_failed'))
-  const lastState = syncFailed ? 'データ送信失敗・再試行待ち' : viewerIdle ? (status.runMode==='startup-only'?(status.state==='capturing'?'起動時の取得中':'起動時の取得を終了・待機'):'サイトの利用待ち') : stale ? 'しばらく応答がありません' : stateNames[status.state] ?? (last ? status.state : '未接続')
+  const lastState = syncFailed ? 'データ送信失敗・再試行待ち' : startupMode ? (status.state==='capturing'?'起動時の取得中':status.state==='partial'?'一部未取得・手動で再取得':'起動時の取得を終了・待機') : viewerIdle ? 'サイトの利用待ち' : stale ? 'しばらく応答がありません' : stateNames[status.state] ?? (last ? status.state : '未接続')
   return <div className="space-y-5">
     {view === 'all' && <section className="rounded-2xl bg-[#0B2545] p-6 text-white"><p className="font-mono text-xs tracking-widest text-cyan-300">OBSERVE → PREDICT → RECORD → LEARN</p><h2 className="mt-2 flex items-center gap-2 text-xl font-bold"><Activity />自動取得と学習</h2><p className="mt-3 max-w-3xl text-sm text-slate-200">PCの取得ワーカーがJRDBを巡回し、時刻付きの情報と学習結果をこの画面へ同期します。発走10分前の情報で判断し、結果と払戻は検証用に蓄積します。</p></section>}
     {view !== 'learning' && <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
