@@ -36,3 +36,10 @@ test('derived cleanup keeps active and rollback databases, excludes originals an
   await access(active);await access(join(root,'race.db'));await access(join(root,'user-folder','race.db'))
  }finally{await rm(dir,{recursive:true,force:true})}
 })
+
+test('a startup with no target publishes one lightweight status without opening a browser or running Python',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'startup-empty-')),state={};let sent=0
+ await mkdir(join(dir,'downloads'));await writeFile(join(dir,'companion.bundle.json'),JSON.stringify({races:[{sentinel:'retained'}],models:{}}))
+ const deps={now:()=>stamp,action:async body=>body.action==='viewer-activity'?{active:true,startupId:'empty-start'}:body.action==='workspace-jobs'?{dates:[],jobs:[],activeDates:[]}:{commands:[]},save:async(path,value)=>writeFile(path,JSON.stringify(value)),sync:async value=>{sent++;assert.equal(value.status.runMode,'startup-only');assert.deepEqual(value.races,[]);return {state:'synced'}},launch:async()=>assert.fail('no browser'),python:async()=>assert.fail('no pipeline')}
+ try{await runOnDemand({stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'},state,deps);await runOnDemand({stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'},state,deps);assert.equal(sent,1)}finally{await rm(dir,{recursive:true,force:true})}
+})
