@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createOutcomeModel} from '../src/portfolio.js'
 import {groupOdds} from '../src/groupAnalysis.js'
+import {fixedGroups} from '../src/groupDisplay.js'
 import {summarizeGroupProbabilities} from '../src/groupProbabilities.js'
 
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-10,`${actual} != ${expected}`)
@@ -86,4 +87,18 @@ test('size comparison favors concentrated strength over a larger group with aver
   const [a,b]=summarizeGroupProbabilities(grouping,assessment)
   near(a.win,.25);near(a.averageWin,.25);near(a.baselineWin,.1);near(a.relativeWin,2.5)
   near(b.win,.5);near(b.averageWin,.1);near(b.baselineWin,.5);near(b.relativeWin,1)
+})
+
+
+test('a fixed classification can receive newer horse estimates without changing membership or old estimates',()=>{
+ const race={id:'FIXED',raceDate:'20261129'},before=fixture([.4,.2,.25,.15])
+ const field=before.assessment.rows.map(({no,name})=>({no,name}))
+ const basis={field,snapshot:{id:'original',kind:'observed',raceId:race.id,raceDate:race.raceDate,odds:{1:3,2:3,3:10,4:10}}}
+ const grouping=fixedGroups({race,field,basis,threshold:1.5,boundaries:null})
+ const saved=summarizeGroupProbabilities(grouping,before.assessment),copy=structuredClone(saved)
+ const latest=fixture([.1,.2,.3,.4]).assessment
+ const updated=summarizeGroupProbabilities(grouping,latest)
+ near(saved[0].win,.6);near(updated[0].win,.3);near(updated[1].win,.7)
+ assert.deepEqual(grouping.membership,{1:'A',2:'A',3:'B',4:'B'})
+ assert.deepEqual(saved,copy)
 })

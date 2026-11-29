@@ -47,3 +47,13 @@ export function oddsStorageOwner(key){
   const tail=key.slice(prefix.length),race=tail.lastIndexOf(':'),date=tail.lastIndexOf(':',race-1)
   return date>0?tail.slice(0,date):null
 }
+
+export function disposableCacheUsage(storage,userId){
+  const rows=cachedRaces(storage,userId,null)
+  return {count:rows.length,bytes:rows.reduce((n,r)=>n+r.size*2,0)}
+}
+export function clearDisposableRaceCaches(storage,userId){
+  const rows=cachedRaces(storage,userId,null)
+  for(const row of rows)storage.removeItem(row.key)
+  return rows.length
+}

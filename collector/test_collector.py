@@ -28,9 +28,10 @@ class CaptureTests(unittest.TestCase):
                 with patch.object(service,'ROOT',source), patch.object(service.Path,'home',return_value=home), patch.object(service.shutil,'which',side_effect=lambda name:f'/fixture/{name}'), patch.object(service.subprocess,'run'), patch.object(service,'control') as control:
                     result=service.install(config,start=True)
                 definition=plistlib.loads(Path(result['plist']).read_bytes())
-                self.assertEqual(definition['RunAtLoad'],not mode)
-                self.assertEqual(definition['KeepAlive'],not mode)
-                self.assertEqual(definition.get('StartInterval'),30 if mode else None)
+                self.assertFalse(definition['RunAtLoad'])
+                self.assertFalse(definition['KeepAlive'])
+                self.assertEqual(definition.get('StartInterval'),30)
+                self.assertTrue(json.loads(Path(result['config']).read_text())['startupOnly'])
                 self.assertNotIn('fixture-private-token',Path(result['plist']).read_text())
                 self.assertEqual(Path(result['config']).stat().st_mode&0o777,0o600)
                 self.assertEqual(json.loads(Path(result['config']).read_text())['onlyWhenOpen'],mode)

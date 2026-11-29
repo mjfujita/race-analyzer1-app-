@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { capturePage, dueCaptures, hash, safeJrdbUrl, publicSource, CAPTURE_OFFSETS, postTimestamp } from './capture.mjs'
 import { discoverDayRaces } from './discovery.mjs'
+import {runOnDemand} from './onDemand.mjs'
 import { refreshDailySource } from './dailySource.mjs'
 
 const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'..')
@@ -340,6 +341,10 @@ export async function main(){
   const localModified=await stat(join(config.output,'market.sqlite')).then(s=>s.mtimeMs,()=>0)
   if(localModified>Date.parse(state.lastFullSyncAt??'1970-01-01'))state.pendingFullSync=true
   if(options.mode==='sync'){console.log(JSON.stringify(await synchronize(await json(join(config.output,'companion.bundle.json')),config)));return}
+  if(config.startupOnly===true&&options.mode!=='login'){
+    const status=await runOnDemand(config,state,{action:body=>companionAction(config,body),python,save:saveJson,sync:(bundle,options)=>synchronizePending(bundle,config,state,options),launch:(profile,launchOptions)=>chromium.launchPersistentContext(profile,launchOptions)})
+    console.log(JSON.stringify({state:status.state,runMode:status.runMode,capturedRaces:status.capturedRaces,failures:status.failures?.map(f=>f.code)??[]}));return
+  }
   await runCollectorBrowser(config,options,state)
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main().catch(error=>{console.error(JSON.stringify(redactedFailure(error)));process.exitCode=1})

@@ -19,7 +19,7 @@ export default function PersonalGroupComposer({ source, disabled, busy, onSave }
   const [slots,setSlots] = useState(()=>source.initialSlots?.map(s=>[...s])??[[],[],[]]), [box,setBox] = useState([])
   const [axis,setAxis] = useState(''), [opponents,setOpponents] = useState([]), [position,setPosition] = useState(0)
   const [memo,setMemo] = useState(''), [error,setError] = useState('')
-  const grouping = useMemo(() => groupOdds(source.field,source.snapshot.odds,source.threshold,source.boundaries),[source])
+  const grouping = useMemo(() => groupOdds(source.field,source.snapshot.odds,source.threshold,source.boundaries,source.order??null),[source])
   const assessment=useMemo(()=>frozenAssessment(source.probabilities,source.field),[source])
   const analysis = useMemo(() => {
     const result={}
@@ -45,7 +45,7 @@ export default function PersonalGroupComposer({ source, disabled, busy, onSave }
   return <section className="rca-panel rca-personal" aria-label="私の予想を入力">
     <h2>グループから買い目を登録</h2>
     <p className="rca-muted">ご自身の選択を記録します。グループを選ぶと、その中の馬を全て組み合わせます。同じ馬を重ねた買い目や重複は除きます。</p>
-    <p className="rca-notice">入力の基準：観測 {formatRaceTime(source.snapshot.observedAt)} ／ 取得 {formatRaceTime(source.snapshot.retrievedAt)}。入力中に同期しても、このグループとオッズは変わりません。{source.excluded.length > 0 && ` 候補から除外：${source.excluded.join('・')}番。`}</p>
+    <p className="rca-notice">分類の基準：観測 {formatRaceTime(source.snapshot.observedAt)} ／ 取得 {formatRaceTime(source.snapshot.retrievedAt)}。確率の参照上限：{formatRaceTime(source.probabilityBoundary)}。入力中に同期しても、このグループと確率は変わりません。{source.excluded.length > 0 && ` 候補から除外：${source.excluded.join('・')}番。`}</p>
     {source.groupProbabilities?.length>0&&<details className="rca-personal-group-probabilities"><summary>グループの確率・中心馬を確認</summary><p className="rca-muted">入力開始時点の試算を表示しています。確率の参照上限：{formatRaceTime(source.probabilityBoundary)}。同期しても入力中は変わりません。</p>{source.groupProbabilities.map(summary=><div key={summary.label}><h3>{summary.label}群</h3><GroupProbabilitySummary summary={summary} /></div>)}<h3>各馬の着順確率</h3><JournalHorseProbabilities rows={source.probabilities?.horses} grouping={grouping}/></details>}
     <fieldset disabled={disabled || busy} className="rca-stack min-w-0">
       <div className="rca-group-controls"><label>券種<select aria-label="券種" className={control} value={type} onChange={e=>{setType(e.target.value);setPosition(0)}}>{['馬単','3連単','3連複'].map(t=><option key={t}>{t}</option>)}</select></label>

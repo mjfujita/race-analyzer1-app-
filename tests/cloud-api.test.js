@@ -113,7 +113,7 @@ test('meeting catalog is owner-only and independent of forecast, ledger, and das
   assert.equal((await request(handler,{query:{...query,raceDate:scope.raceDate}})).status,400)
   const list=store.list
   store.list=async(path,options)=>{
-    assert.match(path,/\/race-index(?:\/|$)/)
+    assert.match(path,/\/(?:race-index|imports)(?:\/|$)/)
     return list(path,options)
   }
   const response=await request(handler,{query})

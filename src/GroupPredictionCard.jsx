@@ -3,9 +3,11 @@ import GroupProbabilitySummary from './GroupProbabilitySummary.jsx'
 import GroupHorsePrediction from './GroupHorsePrediction.jsx'
 
 export default function GroupPredictionCard({group,summary,assessments,returnUsable,onOpen,type,slots,onToggle,ticketCount,onReview,disabled}) {
+  const prices=group.horses.map(h=>h.odds).filter(Number.isFinite)
+  const range=prices.length?`${Math.min(...prices)}〜${Math.max(...prices)}倍`:'オッズ未取得'
   const count=type==='馬単'?2:3
   return <article className="rca-group-card" aria-label={`${group.label}グループ`}>
-    <header className="rca-group-card-heading"><strong>{group.label}</strong><span>{group.horses.length}頭 · {group.horses[0].odds}〜{group.horses.at(-1).odds}倍</span></header>
+    <header className="rca-group-card-heading"><strong>{group.label}</strong><span>{group.horses.length}頭 · {range}</span></header>
     <GroupProbabilitySummary summary={summary} mode="overview" />
     <div className="rca-group-add" aria-label={`${group.label}群を予想に追加`}>{Array.from({length:count},(_,i)=>{
       const position=type==='3連複'?`${i+1}頭目`:`${i+1}着`,selected=slots[i].includes(group.label)

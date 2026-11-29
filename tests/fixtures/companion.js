@@ -2,6 +2,7 @@ export function memoryStore() {
   const files = new Map()
   return {
     files,
+    removeImportBlob:async path=>{files.delete(path)},
     get: async path => files.has(path) ? structuredClone(files.get(path)) : null,
     putViewerActivity: async (path, value) => { files.set(path, structuredClone(value)) },
     putImmutable: async (path, value) => {

@@ -1,3 +1,4 @@
+import {createDataWorkspace} from './dataWorkspace.js'
 import {raceResultDetails} from '../src/raceResultDetails.js'
 import {automaticResultGroups} from '../src/automaticResultGroups.js'
 import { createHash, timingSafeEqual } from 'node:crypto'
@@ -148,11 +149,14 @@ export function validateBundle(input, { ownerId, runtimeValidator, now = Date.no
 export function createCompanionService({ store, ownerId, runtimeValidator, now = () => Date.now(), schedule = async () => 'unconfirmed' }) {
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(ownerId ?? '')) throw new ApiError(503, 'not_configured', '同期サービスの設定が必要です。')
   const prefix = `${ownerId}/v1`
+  const workspace=createDataWorkspace({store,ownerId,now})
   const viewerActivityPath = `${prefix}/viewer-activity.json`
-  async function renewViewerActivity() {
+  async function renewViewerActivity(startupId) {
+    if(startupId!=null&&!/^[A-Za-z0-9_-]{1,100}$/.test(startupId))invalid('起動識別子が不正です。')
+    if(startupId==null){const previous=await store.get(viewerActivityPath);if(previous?.ownerId===ownerId&&previous.startupId)startupId=previous.startupId}
     const expiresAt = new Date(now() + VIEWER_ACTIVITY_TTL).toISOString()
     await store.putViewerActivity(viewerActivityPath, {
-      schemaVersion: 1, kind: 'race-viewer-activity', ownerId, expiresAt,
+      schemaVersion: 1, kind: 'race-viewer-activity', ownerId, expiresAt,...(startupId?{startupId}:{}),
     })
     return { active: true, expiresAt }
   }
@@ -162,7 +166,7 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
     const active = value?.schemaVersion === 1 && value.kind === 'race-viewer-activity'
       && value.ownerId === ownerId && Number.isFinite(expires)
       && expires > now() && expires <= now() + VIEWER_ACTIVITY_TTL + 60_000
-    return { active: Boolean(active), expiresAt: active ? value.expiresAt : null }
+    return { active: Boolean(active), expiresAt: active ? value.expiresAt : null,...(active&&value.startupId?{startupId:value.startupId}:{}) }
   }
   const racePrefix = (id, date) => `${prefix}/races/${date}/${id}`
   async function immutable(path, value) {
@@ -243,6 +247,7 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
     const [meta, review, races, days] = await Promise.all([
       latestMeta(), latestReview(), availableRaces(date), list(`${prefix}/race-index`, { limit: 8, order: 'desc' }),
     ])
+    if((await workspace.state()).dates.some(r=>r.date===date&&r.trashed))races.splice(0)
     const reviewByRace = new Map((review?.races ?? []).filter(row => row.raceDate === date).map(row => [row.raceId, row]))
     const rows = new Map()
     await forEachBounded(races, 6, async race => { rows.set(race.id, await dashboardRace(race, reviewByRace.get(race.id), timestamp)) })
@@ -256,11 +261,12 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
     const date=japanRaceDay(now())
     // Read each indexed meeting separately. The general 36-race feed can cut
     // yesterday in half, and retaining only its latest date hides saved work.
-    const days=(await list(`${prefix}/race-index`,{limit:8,order:'desc'}))
-      .map(row=>row.name).filter(day=>/^\d{8}$/.test(day))
+    const hidden=new Set((await workspace.state()).dates.filter(r=>r.trashed).map(r=>r.date))
+    const days=(await list(`${prefix}/race-index`,{limit:32,order:'desc'}))
+      .map(row=>row.name).filter(day=>/^\d{8}$/.test(day)&&!hidden.has(day))
     const meetings=new Map()
     await forEachBounded(days,3,async day=>{meetings.set(day,await availableRaces(day))})
-    return {schemaVersion:1,date,availableRaces:[...meetings.values()].flat().sort((a,b)=>b.raceDate.localeCompare(a.raceDate)
+    return {schemaVersion:1,date,...(hidden.size?{hiddenDates:[...hidden]}:{}),availableRaces:[...meetings.values()].flat().sort((a,b)=>b.raceDate.localeCompare(a.raceDate)
       ||String(a.postTime??'').localeCompare(String(b.postTime??''))||a.id.localeCompare(b.id))}
   }
   async function getRaceProgress({raceDate}){
@@ -651,7 +657,7 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
     if(!created.created){if(contentHash(created.existing.record)!==contentHash(record))conflict('同じIDに異なる内容があります。');return {ok:true,receivedAt:created.existing.receivedAt}}
     return {ok:true,receivedAt}
   }
-  return { renewViewerActivity, getViewerActivity, getPredictionJournal, saveJournalRecord, saveGroupRegistration, ingestBundle, get, getDashboard, getCatalog, getRaceProgress, saveLedger, pullLedger, pullForecastRaces, requestCapture, pullCommands, acknowledgeCommand, getCaptureRequest }
+  return { workspace, renewViewerActivity, getViewerActivity, getPredictionJournal, saveJournalRecord, saveGroupRegistration, ingestBundle, get, getDashboard, getCatalog, getRaceProgress, saveLedger, pullLedger, pullForecastRaces, requestCapture, pullCommands, acknowledgeCommand, getCaptureRequest }
 }
 
 export function safeTokenEqual(left, right) {
@@ -709,7 +715,7 @@ export function createCompanionHandler({ service, authenticateUser, ownerId, com
           }
           let viewerActivity
           try {
-            viewerActivity = { state: 'active', ...await service.renewViewerActivity() }
+            viewerActivity = { state: 'active', ...await service.renewViewerActivity(req.headers?.['x-race-startup']) }
           } catch {
             viewerActivity = { state: 'unavailable', active: false,
               message: 'Macへの利用中の通知を送れませんでした。保存済みデータを表示しています。' }
@@ -717,6 +723,7 @@ export function createCompanionHandler({ service, authenticateUser, ownerId, com
           return res.status(200).json({ ...data, viewerActivity })
         }
         const query = req.query ?? Object.fromEntries(new URL(req.url, 'https://local.invalid').searchParams)
+        if(query.workspace==='1'&&Object.keys(query).length===1)return await replyToViewer(service.workspace.state())
         if (query.catalog === '1' && Object.keys(query).length === 1) return await replyToViewer(service.getCatalog())
         if(query.progress==='1'&&Object.keys(query).length===2&&typeof query.raceDate==='string')return await replyToViewer(service.getRaceProgress({raceDate:query.raceDate}))
         if(query.journal==='1'&&Object.keys(query).length===2&&typeof query.raceDate==='string')return await replyToViewer(service.getPredictionJournal({raceDate:query.raceDate}))
@@ -728,6 +735,10 @@ export function createCompanionHandler({ service, authenticateUser, ownerId, com
       if (!String(req.headers?.['content-type'] ?? '').toLowerCase().startsWith('application/json')) throw new ApiError(415, 'unsupported_type', 'application/json形式で送信してください。')
       const body = await readBody(req)
       if (isCompanion) {
+        if(body?.action==='workspace-jobs'&&Object.keys(body).some(key=>!['action'].includes(key)))invalid('操作条件が不正です。')
+      if(body?.action==='workspace-jobs')return res.status(200).json(await service.workspace.jobs())
+        if(body?.action==='workspace-ack'&&Object.keys(body).some(key=>!['action','sha256','date','state','message'].includes(key)))invalid('操作条件が不正です。')
+      if(body?.action==='workspace-ack')return res.status(200).json(await service.workspace.acknowledge(body))
         if (body?.action === 'viewer-activity') {
           if (Object.keys(body).some(key => key !== 'action')) invalid('取得条件が不正です。')
           return res.status(200).json(await service.getViewerActivity())
@@ -750,6 +761,12 @@ export function createCompanionHandler({ service, authenticateUser, ownerId, com
         }
         return res.status(200).json(await service.ingestBundle(body))
       }
+      if(body?.action==='upload-paci'&&Object.keys(body).some(key=>!['action','filename','base64'].includes(key)))invalid('操作条件が不正です。')
+      if(body?.action==='upload-paci')return res.status(200).json(await service.workspace.upload(body))
+      if(body?.action==='workspace-date'&&Object.keys(body).some(key=>!['action','date','state'].includes(key)))invalid('操作条件が不正です。')
+      if(body?.action==='workspace-date'){if(!['active','retained','trashed'].includes(body.state))invalid('開催の操作が不正です。');return res.status(200).json(await service.workspace.setDate(body.date,body.state))}
+      if(body?.action==='purge-paci'&&Object.keys(body).some(key=>!['action','date'].includes(key)))invalid('操作条件が不正です。')
+      if(body?.action==='purge-paci')return res.status(200).json(await service.workspace.purge(body.date))
       if(body?.action==='save-groups'){
         if(Object.keys(body).some(key=>!['action','record'].includes(key)))invalid('グループの保存条件が不正です。')
         return res.status(200).json(await service.saveGroupRegistration(body.record))

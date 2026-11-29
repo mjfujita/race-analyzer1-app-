@@ -10,26 +10,27 @@ const fail = message => { throw new Error(message) }
 const price = value => typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 9999999
 export const groupLabel = index => String.fromCharCode(65 + index)
 
-export function groupOdds(field, odds, threshold = 1.5, boundaries = null) {
+export function groupOdds(field, odds, threshold = 1.5, boundaries = null, order = null) {
   if (!Number.isFinite(threshold) || threshold < 1.1 || threshold > 5) fail('区切り倍率は1.1〜5で指定してください。')
   const active = field.filter(h => !h.cancelled)
   const numbers = active.map(h => Number(h.no))
   if (!numbers.length || numbers.length > 18 || new Set(numbers).size !== numbers.length
     || numbers.some(no => !Number.isInteger(no) || no < 1 || no > 18)) fail('出走馬を確認してください。')
+  if(order!==null&&(!Array.isArray(order)||order.length!==numbers.length||new Set(order).size!==order.length||order.some(no=>!numbers.includes(no))))fail('並び順を確認してください。')
   const rows = active.filter(h => price(odds?.[h.no])).map(h => ({ no: Number(h.no), name: h.name ?? '', odds: odds[h.no] }))
-    .sort((a,b) => a.odds - b.odds || a.no - b.no)
+    .sort((a,b) => order?order.indexOf(a.no)-order.indexOf(b.no):a.odds-b.odds||a.no-b.no)
   const automatic = rows.filter((h,i) => i > 0 && h.odds / rows[i-1].odds >= threshold - 1e-12).map(h => h.no)
   const cuts = boundaries ?? automatic
   if (!Array.isArray(cuts) || new Set(cuts).size !== cuts.length || cuts.some(no => {
     const i = rows.findIndex(h => h.no === no)
-    return i <= 0 || rows[i].odds === rows[i-1].odds
+    return i <= 0 || (!order&&rows[i].odds === rows[i-1].odds)
   })) fail('同じオッズの馬は分割できません。区切り位置を確認してください。')
   const groups = []
   for (const row of rows) {
     if (!groups.length || cuts.includes(row.no)) groups.push({ label: groupLabel(groups.length), horses: [] })
     groups.at(-1).horses.push(row)
   }
-  return { method: GROUP_METHOD, threshold, automatic, boundaries: [...cuts], manual: boundaries !== null,
+  return { method: GROUP_METHOD,...(order?{order:[...order]}:{}), threshold, automatic, boundaries: [...cuts], manual: boundaries !== null,
     complete: rows.length === active.length, missing: numbers.filter(no => !price(odds?.[no])), groups,
     membership: Object.fromEntries(groups.flatMap(g => g.horses.map(h => [h.no, g.label]))) }
 }
@@ -76,8 +77,8 @@ export function groupBudget(tickets, budget, unit = 100, overrides = {}, quotes 
     expectedReturn: null, hitProbability: null }
 }
 
-export function createGroupPlan({ race, field, snapshot, referenceSnapshot = null, threshold, boundaries, slots, excluded = [], variant, budget, unit, overrides, quotes = [], quoteObservedAt = null, quoteRetrievedAt = null, note = '', decision = 'plan' }, now = new Date().toISOString()) {
-  const grouping = groupOdds(field,snapshot?.odds,threshold,boundaries)
+export function createGroupPlan({ race, field, snapshot, referenceSnapshot = null, threshold, boundaries, order = null, slots, excluded = [], variant, budget, unit, overrides, quotes = [], quoteObservedAt = null, quoteRetrievedAt = null, note = '', decision = 'plan' }, now = new Date().toISOString()) {
+  const grouping = groupOdds(field,snapshot?.odds,threshold,boundaries,order)
   if (!grouping.complete || field.some(h => h.cancelled)) fail('取消を含まない全出走馬の単勝オッズが必要です。')
   const alternatives = compareGroupPlans(grouping,slots,excluded)
   const selected = alternatives.find(p => p.id === variant)
@@ -123,7 +124,7 @@ export function validateGroupPlan(plan, scope) {
     keys.add(key)
   }
   const expected = createGroupPlan({ ...plan, race: plan.race, threshold:plan.grouping?.threshold,
-    boundaries:plan.grouping?.manual ? plan.grouping.boundaries : null },plan.createdAt)
+    order:plan.grouping?.order??null,boundaries:plan.grouping?.manual ? plan.grouping.boundaries : null },plan.createdAt)
   for (const key of ['mode','cutoffAt','grouping','referenceGrouping','allocations','invested','unspent','overBudget','pricedCount','minimumConditionalPayout','expectedReturn','hitProbability']) {
     if (!sameJson(expected[key],plan[key])) fail('グループ・買い目・集計と保存内容が一致しません。')
   }

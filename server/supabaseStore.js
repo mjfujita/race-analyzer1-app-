@@ -47,5 +47,11 @@ export function createSupabaseObjectStore(client, bucket = 'race-research') {
     })
     if (error) throw new ApiError(503, 'storage_unavailable', '利用状態を通知できませんでした。')
   }
-  return { get, putImmutable, list, putViewerActivity }
+  async function removeImportBlob(path) {
+    ensurePath(path)
+    if(!/^[A-Za-z0-9_-]{1,100}\/v1\/imports\/blobs\/[a-f0-9]{64}\.json$/.test(path))throw new ApiError(400,'invalid_path','ZIP原本以外は削除できません。')
+    const {error}=await storage.remove([path])
+    if(error)throw new ApiError(503,'storage_unavailable','ZIP原本の削除を完了できませんでした。')
+  }
+  return { get, putImmutable, list, putViewerActivity, removeImportBlob }
 }
