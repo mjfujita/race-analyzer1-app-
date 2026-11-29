@@ -38,3 +38,9 @@ test('fixed classification survives newer prices, reversed popularity, ties and 
  const invalid=displayGroups({race,field,snapshot,preference:{...fixed,classification:{...fixed.classification,snapshot:{...fixed.classification.snapshot,raceId:'OTHER'}}}})
  assert.equal(invalid.invalidBasis,true);assert.deepEqual(invalid.membership,{})
 })
+
+test('manual order is independent of prices and preserved in fixed classification',()=>{
+ const ordered={...preference,boundaries:[2],classification:{snapshot:{...snapshot,raceId:race.id,raceDate:race.raceDate,kind:'observed'},field,order:[1,3,2,4]}}
+ const result=displayGroups({race,field,snapshot:{id:'new',odds:{1:20,2:2,3:3,4:4}},preference:ordered})
+ assert.deepEqual(result.groups.flatMap(g=>g.horses.map(h=>h.no)),[1,3,2,4]);assert.deepEqual(result.membership,{1:'A',3:'A',2:'B',4:'B'})
+})

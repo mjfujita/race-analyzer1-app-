@@ -22,7 +22,7 @@ export function fixedGroupBasis(race,basis){
 export function fixedGroups({race,field,basis,threshold,boundaries}){
   const source=fixedGroupBasis(race,basis)
   if(!source)throw new Error('固定したグループの分類基準を確認できません。')
-  const grouping=groupOdds(source.field,source.snapshot.odds,threshold,boundaries)
+  const grouping=groupOdds(source.field,source.snapshot.odds,threshold,boundaries,source.order??null)
   const active=field.filter(h=>!h.cancelled).map(h=>Number(h.no))
   const changed=active.length!==source.field.length||source.field.some(h=>!active.includes(h.no))
   return changed?{...grouping,complete:false,fieldChanged:true}:grouping

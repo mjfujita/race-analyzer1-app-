@@ -19,7 +19,7 @@ export default function PersonalGroupComposer({ source, disabled, busy, onSave }
   const [slots,setSlots] = useState(()=>source.initialSlots?.map(s=>[...s])??[[],[],[]]), [box,setBox] = useState([])
   const [axis,setAxis] = useState(''), [opponents,setOpponents] = useState([]), [position,setPosition] = useState(0)
   const [memo,setMemo] = useState(''), [error,setError] = useState('')
-  const grouping = useMemo(() => groupOdds(source.field,source.snapshot.odds,source.threshold,source.boundaries),[source])
+  const grouping = useMemo(() => groupOdds(source.field,source.snapshot.odds,source.threshold,source.boundaries,source.order??null),[source])
   const assessment=useMemo(()=>frozenAssessment(source.probabilities,source.field),[source])
   const analysis = useMemo(() => {
     const result={}

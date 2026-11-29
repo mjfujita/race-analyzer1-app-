@@ -30,7 +30,7 @@ def control(action,home=None):
 def install(config_path,start=False,only_when_open=None):
     config_path=Path(config_path).expanduser().resolve(strict=True)
     if config_path.stat().st_mode&0o077:raise ValueError('Config must be mode 0600')
-    config=json.loads(config_path.read_text());node=shutil.which('node');python=shutil.which('python3')
+    config=json.loads(config_path.read_text());config.setdefault('startupOnly',True);node=shutil.which('node');python=shutil.which('python3')
     if only_when_open is not None:config['onlyWhenOpen']=only_when_open
     if not node or not python:raise ValueError('Node and Python 3 must be installed')
     target=Path.home()/'Library/Application Support/RaceAnalyzer';target.mkdir(parents=True,exist_ok=True);target.chmod(0o700)

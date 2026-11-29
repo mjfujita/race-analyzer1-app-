@@ -320,3 +320,12 @@ button:disabled { cursor: not-allowed; }
  .rca-all-result-table .rca-all-payout-cell::before { display:none; }
  .rca-race-payouts dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+.rca-reorder { display:flex; gap:4px; }
+.rca-reorder button { min-width:32px; min-height:36px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; }
+.rca-reorder button:disabled { opacity:.35; }
+.rca-workspace-dates { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:12px; }
+.rca-workspace-date { padding:16px; border:1px solid #dbe3ed; border-radius:12px; }
+.rca-workspace-date h4 { font-weight:700; }
+.rca-workspace-date p { margin:8px 0; }
+.rca-odds-changes { margin:20px 0; }

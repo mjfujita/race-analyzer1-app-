@@ -1,3 +1,4 @@
+import DataWorkspacePanel from './DataWorkspacePanel.jsx'
 import { formatRaceTime } from './raceTime.js'
 import { useState } from 'react'
 import AutomationPanel from './AutomationPanel.jsx'
@@ -11,13 +12,13 @@ function Recovery({ scope }) {
   return <RaceDataPanel scope={scope} data={data} onChange={setData} />
 }
 
-export default function DataManagement({ userId, race, sync, onRefresh, onSelectRace, onRefreshDb, onOpenArchive, settingsChanged, diagnostics }) {
+export default function DataManagement({ userId, race, sync, onRefresh, onSelectRace, onRefreshDb, onWorkspaceChanged, onOpenArchive, settingsChanged, diagnostics }) {
   const [tab, setTab] = useState('capture')
   const scope = race ? ledgerScope(userId,race) : null
   const snapshot = [...(sync.data?.snapshots ?? [])].sort((a,b) => Date.parse(b.retrievedAt) - Date.parse(a.retrievedAt))[0]
   return <div><div className="rca-page-title"><div><h1>データ管理</h1><p>取得状況・学習の検証・表示条件を確認します。</p></div></div>
-    <nav className="rca-data-nav" aria-label="データ管理の項目">{[['capture','取得状況'],['learning','学習・検証'],['settings','表示・運用設定']].map(([id,label]) => <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{label}</button>)}</nav>
-    {tab === 'settings' ? <DisplaySettings userId={userId} onSaved={settingsChanged} onOpenCapture={() => setTab('capture')} /> : tab === 'learning' ? <div className="rca-stack">
+    <nav className="rca-data-nav" aria-label="データ管理の項目">{[['workspace','ZIP取込・容量'],['capture','取得状況'],['learning','学習・検証'],['settings','表示・運用設定']].map(([id,label]) => <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{label}</button>)}</nav>
+    {tab === 'workspace' ? <DataWorkspacePanel userId={userId} onChanged={onWorkspaceChanged}/> : tab === 'settings' ? <DisplaySettings userId={userId} onSaved={settingsChanged} onOpenCapture={() => setTab('capture')} /> : tab === 'learning' ? <div className="rca-stack">
       <section className="rca-panel"><h2>学習から採用まで</h2><div className="grid gap-3 sm:grid-cols-4">{[['1','受領と結果の照合'],['2','開催日順に学習'],['3','未使用期間で比較'],['4','改善時だけ採用']].map(([n,label]) => <div key={n} className="rounded-xl bg-slate-50 p-4"><p className="font-bold text-blue-600">{n}</p><p className="mt-2 font-semibold">{label}</p></div>)}</div><p className="rca-muted mt-4">未来の結果を入力に混ぜず、校正前・候補版・従来採用版を同じ期間で比較します。劣化・結果訂正による自動採用停止は常時有効です。</p></section>
       <AutomationPanel sync={sync} view="learning" />
       <ForecastReviewPage view="learning" review={sync.data?.forecastReview} />

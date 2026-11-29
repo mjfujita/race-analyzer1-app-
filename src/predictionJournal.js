@@ -13,12 +13,12 @@ export const journalKey=(user,date)=>`race-prediction-journal:v1:${encodeURIComp
 export const journalDate=race=>raceDateISO(race)?.replaceAll('-','')
 
 export function createPrediction(input,createdAt=new Date().toISOString(),id=crypto.randomUUID()) {
-  const {race,field,snapshot,slots,type,excluded=[],threshold=1.5,boundaries=null}=input
+  const {race,field,snapshot,slots,type,excluded=[],threshold=1.5,boundaries=null,order=null}=input
   if(!idOK(id)||!validTimestamp(createdAt)||!idOK(String(race?.id??''))||!journalDate(race)||!raceTimestamp(race,race.postTime))fail('開催日・レース・発走時刻を確認してください。')
   if(!Array.isArray(field)||field.some(h=>h.cancelled||typeof h.name!=='string'||h.name.length>100))fail('出走馬を確認してください。')
   if(snapshot?.kind!=='observed'||String(snapshot.raceId)!==String(race.id)||String(snapshot.raceDate).replaceAll('-','')!==journalDate(race)
     ||![snapshot.observedAt,snapshot.retrievedAt].every(validTimestamp)||Date.parse(snapshot.observedAt)>Date.parse(snapshot.retrievedAt)||Date.parse(snapshot.retrievedAt)>Date.parse(createdAt))fail('入力時点までに取得した同じレースの観測が必要です。')
-  const grouping=groupOdds(field,snapshot.odds,threshold,boundaries)
+  const grouping=groupOdds(field,snapshot.odds,threshold,boundaries,order)
   if(!grouping.complete||!Array.isArray(excluded)||new Set(excluded).size!==excluded.length||excluded.some(no=>!field.some(h=>h.no===no)))fail('全頭のオッズと除外馬を確認してください。')
   if(!types.includes(type))fail('券種を選んでください。')
   const normalized=slots?.map(s=>Array.isArray(s)?[...new Set(s)].sort():s)
@@ -34,7 +34,7 @@ export function createPrediction(input,createdAt=new Date().toISOString(),id=cry
     grouping,slots:normalized,excluded,type,method:input.method??'formation',note:input.note??'',probabilities,tickets})
 }
 export function validatePrediction(value) {
-  const rebuilt=createPrediction({...value,threshold:value.grouping?.threshold,boundaries:value.grouping?.manual?value.grouping.boundaries:null},value.createdAt,value.id)
+  const rebuilt=createPrediction({...value,threshold:value.grouping?.threshold,order:value.grouping?.order??null,boundaries:value.grouping?.manual?value.grouping.boundaries:null},value.createdAt,value.id)
   if(!same(rebuilt,value))fail('予想の保存内容が一致しません。')
   return value
 }

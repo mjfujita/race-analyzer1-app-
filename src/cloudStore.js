@@ -19,9 +19,11 @@ export function readCloudRace(userId, race, storage = globalThis.localStorage) {
   try { return JSON.parse(storage.getItem(cacheKey(userId, race)) ?? 'null') } catch { return null }
 }
 
-async function request(path, { body, signal } = {}) {
+const startupId=globalThis.crypto?.randomUUID?.()??`startup-${Date.now()}`
+
+export async function request(path, { body, signal } = {}) {
   const response = await fetch(path, { method: body ? 'POST' : 'GET', signal, cache: 'no-store',credentials:'same-origin',
-    headers: { ...await ownerHeaders(), ...(body ? { 'Content-Type': 'application/json','X-Race-Device':'1' } : { 'X-Race-Viewer': '1' }) },
+    headers: { ...await ownerHeaders(), ...(body ? { 'Content-Type': 'application/json','X-Race-Device':'1' } : { 'X-Race-Viewer': '1','X-Race-Startup':startupId }) },
     ...(body ? { body: JSON.stringify(body) } : {}) })
   let payload
   try { payload = await response.json() } catch { throw new Error('同期サーバーから有効な応答を取得できませんでした。') }

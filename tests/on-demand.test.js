@@ -1,0 +1,38 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {runOnDemand,cleanScreenCopies} from '../collector/onDemand.mjs'
+const stamp=Date.parse('2026-11-30T00:10:00Z')
+test('startup runs once per session, closes Chromium, and only captures selected today/future races',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'on-demand-test-'));await mkdir(join(dir,'downloads'));let opened=0,closed=0,captured=0,synced=0,session='first';const state={}
+ const config={stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic',profile:'synthetic'}
+ const races=[{raceId:'R1',raceDate:'20261130',postTime:'0950'},{raceId:'R2',raceDate:'20261130',postTime:'0900'}]
+ const dependencies={now:()=>stamp,action:async body=>body.action==='viewer-activity'?{active:true,startupId:session}:body.action==='workspace-jobs'?{dates:[],activeDates:['20261130','20261201'],jobs:[]}:body.action==='pull-commands'?{commands:[]}:assert.fail('unexpected action'),python:async args=>{if(args[1]==='collector.catalog')return JSON.stringify({races});if(args[2]==='bundle')await writeFile(join(dir,'companion.bundle.json'),JSON.stringify({races:[]}));return JSON.stringify({added:1})},save:async(path,value)=>{await mkdir(join(path,'..'),{recursive:true});await writeFile(path,JSON.stringify(value))},sync:async()=>{synced++;return {state:'synced'}},launch:async()=>{opened++;return {pages:()=>[{}],close:async()=>{closed++}}},capture:async()=>{captured++;return {raw:{},observation:{},snapshots:[]}},pause:async()=>{}}
+ try{
+  const first=await runOnDemand(config,state,dependencies);assert.equal(first.capturedRaces,1);assert.equal(captured,1);assert.equal(opened,1);assert.equal(closed,1);assert.equal(synced,1)
+  await runOnDemand(config,state,dependencies);assert.equal(opened,1);assert.equal(synced,1)
+  session='second';await runOnDemand(config,state,dependencies);assert.equal(opened,2);assert.equal(closed,2)
+ }finally{await rm(dir,{recursive:true,force:true})}
+})
+test('failed login closes the browser and cannot relaunch on the same startup heartbeat',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'on-demand-auth-'));await mkdir(join(dir,'downloads'));let launches=0,closes=0;const state={}
+ const deps={now:()=>stamp,action:async body=>body.action==='viewer-activity'?{active:true,startupId:'one'}:body.action==='workspace-jobs'?{dates:[],activeDates:['20261130'],jobs:[]}:{commands:[]},python:async args=>{if(args[1]==='collector.catalog')return JSON.stringify({races:[{raceId:'R1',raceDate:'20261130',postTime:'1000'}]});await writeFile(join(dir,'companion.bundle.json'),'{}');return '{}'},save:async()=>{},sync:async()=>({state:'synced'}),launch:async()=>{launches++;return {pages:()=>[{}],close:async()=>{closes++}}},capture:async()=>{throw Object.assign(new Error('login'),{code:'auth_required'})}}
+ try{const result=await runOnDemand({stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'},state,deps);assert.equal(result.state,'partial');await runOnDemand({stateDir:dir,downloads:join(dir,'downloads'),output:dir,sourceDb:'synthetic'},state,deps);assert.equal(launches,1);assert.equal(closes,1)}finally{await rm(dir,{recursive:true,force:true})}
+})
+test('cache maintenance deletes only generated DOM copies, never parsed or user files',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'screen-copies-'));try{for(let i=0;i<23;i++)await writeFile(join(dir,`20261130-R${i}-0123456789abcdef.json`),'{}');await writeFile(join(dir,'user-notes.json'),'{}');assert.equal(await cleanScreenCopies(dir),3)}finally{await rm(dir,{recursive:true,force:true})}
+})
+
+test('derived cleanup keeps active and rollback databases, excludes originals and unknown directories',async()=>{
+ const {cleanDerivedCopies}=await import('../collector/onDemand.mjs'),{access}=await import('node:fs/promises')
+ const dir=await mkdtemp(join(tmpdir(),'derived-cleanup-')),root=join(dir,'derived')
+ try{
+  for(const name of ['daily-20261128-100-old','daily-20261129-200-previous','daily-20261130-300-active','user-folder']){await mkdir(join(root,name),{recursive:true});await writeFile(join(root,name,'race.db'),'synthetic')}
+  await writeFile(join(root,'race.20261116T080400.db.backup'),'synthetic');await writeFile(join(root,'race.db'),'original')
+  const active=join(root,'daily-20261130-300-active','race.db')
+  const removed=await cleanDerivedCopies({stateDir:dir,sourceDb:active,originalSourceDb:join(root,'race.db')});assert.equal(removed,2)
+  await access(active);await access(join(root,'race.db'));await access(join(root,'user-folder','race.db'))
+ }finally{await rm(dir,{recursive:true,force:true})}
+})

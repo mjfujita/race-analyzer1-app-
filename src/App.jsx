@@ -931,7 +931,8 @@ function MainApp({ session, onLogout }) {
   // ================================================================
   const TabRaces = () => {
     const cloudRaces=catalog.data?.availableRaces ?? dashboard.data?.races ?? []
-    const dateCounts=new Map(dates.map(item=>[item.date,item.race_count]))
+    const hiddenDates=new Set(catalog.data?.hiddenDates??[])
+    const dateCounts=new Map(dates.filter(item=>!hiddenDates.has(item.date)).map(item=>[item.date,item.race_count]))
     const cloudDates=new Map()
     for(const race of cloudRaces){if(!cloudDates.has(race.raceDate))cloudDates.set(race.raceDate,new Set());cloudDates.get(race.raceDate).add(race.id)}
     for(const [date,ids] of cloudDates)dateCounts.set(date,Math.max(dateCounts.get(date)??0,ids.size))
@@ -1688,7 +1689,7 @@ function MainApp({ session, onLogout }) {
             onOpenGroupRecords={async scope => { await loadCollectedRace({ id:scope.raceId,raceDate:scope.raceDate },{ fromDashboard:true }); setTab('groups') }}
             onOpenRecords={async (scope,forecastId) => { await loadCollectedRace({ id: scope.raceId, raceDate: scope.raceDate }, { fromDashboard: true }); setInitialForecastId(forecastId ?? ''); setTab('records') }} />}
           {tab === 'automation' && <DataManagement userId={session.user.id} race={raceInfo} sync={sync} onRefresh={refreshCompanion} onSelectRace={loadCollectedRace}
-            onRefreshDb={refreshDb} onOpenArchive={() => openRaceList()} diagnostics={`DB ${diag?.latestDate ?? '未取得'} / ${diag?.evaluator ?? '評価版未取得'}`} />}
+            onWorkspaceChanged={()=>{refreshCatalog();refreshCompanion()}} onRefreshDb={refreshDb} onOpenArchive={() => openRaceList()} diagnostics={`DB ${diag?.latestDate ?? '未取得'} / ${diag?.evaluator ?? '評価版未取得'}`} />}
           {tab === 'devices' && <DeviceManager />}
           {tab === 'raceInfo' && (raceInfo ? <RaceOverview race={analysisRace} horses={analysisHorses} data={cloudRace ? sync.data : null} loading={sync.loading} error={sync.error} onNavigate={setTab} /> : <EmptyRace />)}
           {tab === 'analysis' && <TabAnalysis />}

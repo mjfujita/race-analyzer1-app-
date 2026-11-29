@@ -10,13 +10,13 @@ export const registrationKey=(user,date)=>`race-group-registration:v1:${encodeUR
 
 // Classification is independently registered; it has no betting or finishing-order choices.
 export function createGroupRegistration(input,createdAt=new Date().toISOString(),id=crypto.randomUUID()){
-  const {race,field,snapshot,threshold=1.5,boundaries=null,replacesId=null}=input
+  const {race,field,snapshot,threshold=1.5,boundaries=null,order=null,replacesId=null}=input
   if(!idOK(id)||!validTimestamp(createdAt)||!idOK(String(race?.id??''))||!journalDate(race)||!raceTimestamp(race,race.postTime)
     ||replacesId!==null&&(!idOK(replacesId)||replacesId===id))fail('グループ登録のレース・日時を確認してください。')
   if(!Array.isArray(field)||field.some(h=>h.cancelled||!Number.isInteger(h.no)||typeof h.name!=='string'||h.name.length>100))fail('出走馬を確認してください。')
   if(snapshot?.kind!=='observed'||typeof snapshot.id!=='string'||snapshot.id.length<1||snapshot.id.length>100||String(snapshot.raceId)!==String(race.id)||String(snapshot.raceDate).replaceAll('-','')!==journalDate(race)
     ||![snapshot.observedAt,snapshot.retrievedAt].every(validTimestamp)||Date.parse(snapshot.observedAt)>Date.parse(snapshot.retrievedAt)||Date.parse(snapshot.retrievedAt)>Date.parse(createdAt))fail('登録時点までに取得した同じレースの観測が必要です。')
-  const grouping=groupOdds(field,snapshot.odds,threshold,boundaries)
+  const grouping=groupOdds(field,snapshot.odds,threshold,boundaries,order)
   if(!grouping.complete)fail('全出走馬の単勝オッズを確認してください。')
   const probabilities=input.probabilities??{groups:[],horses:[],asOf:null}
   if(!Array.isArray(probabilities.groups)||!Array.isArray(probabilities.horses)||probabilities.groups.length>18||probabilities.horses.length>18
@@ -28,7 +28,7 @@ export function createGroupRegistration(input,createdAt=new Date().toISOString()
     field:field.map(h=>({no:h.no,name:h.name})),snapshot:{id:snapshot.id,kind:snapshot.kind,raceId:String(race.id),raceDate:journalDate(race),observedAt:snapshot.observedAt,retrievedAt:snapshot.retrievedAt,odds:snapshot.odds},grouping,probabilities,replacesId})
 }
 export function validateGroupRegistration(value){
-  if(!same(createGroupRegistration({...value,threshold:value.grouping?.threshold,boundaries:value.grouping?.manual?value.grouping.boundaries:null},value.createdAt,value.id),value))fail('グループの登録内容が一致しません。')
+  if(!same(createGroupRegistration({...value,threshold:value.grouping?.threshold,order:value.grouping?.order??null,boundaries:value.grouping?.manual?value.grouping.boundaries:null},value.createdAt,value.id),value))fail('グループの登録内容が一致しません。')
   return value
 }
 export function mergeGroupRegistrations(a=[],b=[]){
