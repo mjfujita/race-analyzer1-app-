@@ -12,6 +12,33 @@ test('PACI verifies the ZIP directory, CRC, meeting date and complete fields bef
  const damaged=Buffer.from(input,'base64');damaged[40]^=1;assert.throws(()=>inspectPaciArchive(damaged.toString('base64'),'PACI261130.zip'))
  assert.throws(()=>inspectPaciArchive(input,'PACI261129.zip'))
 })
+test('owner can upload a realistic ZIP above the generic text limit without relaxing other payload checks',async()=>{
+ const {store,service,handler}=setup(),base64=syntheticPaci({extraBytes:600_000})
+ assert.ok(base64.length>200_000)
+ const post=(body,token='owner-token')=>request(handler,{method:'POST',body:JSON.stringify(body),token})
+ const upload={action:'upload-paci',filename:'PACI261130.zip',base64}
+ for(const body of [
+  {...upload,filename:'PACI261130.zip?PHPSESSID=private'},
+  {...upload,extra:'x'.repeat(200_001)},
+  {...upload,password:'private'},
+  {...upload,extra:'unexpected'},
+  {...upload,base64:base64+'?access_token=private'},
+  {...upload,base64:'A'.repeat(2_800_004)},
+  {action:'save-journal',record:{note:base64}},
+ ])assert.equal((await post(body)).status,400)
+ assert.equal((await post(upload,null)).status,401)
+ assert.equal((await post(upload,collector)).status,400)
+ assert.equal(store.files.size,0)
+ const result=await post(upload)
+ assert.equal(result.status,200)
+ assert.equal(result.body.archive.horseCount,2)
+ const jobs=await service.workspace.jobs()
+ assert.equal(jobs.jobs.length,1)
+ assert.equal(jobs.jobs[0].base64,base64)
+ const damaged=Buffer.from(base64,'base64');damaged[40]^=1
+ assert.equal((await post({...upload,base64:damaged.toString('base64')})).status,400)
+ assert.equal((await service.workspace.jobs()).jobs.length,1)
+})
 test('owner ZIP upload queues once, failures wait for explicit retry, and deletion preserves journals',async()=>{
  const {store,service,handler,tick}=setup(),base64=syntheticPaci()
  const post=(body,token='owner-token')=>request(handler,{method:'POST',body,token})

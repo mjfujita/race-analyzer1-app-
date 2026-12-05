@@ -678,7 +678,15 @@ async function readBody(req) {
     if (Buffer.byteLength(raw) > MAX_BODY_BYTES) throw new ApiError(413, 'too_large', '送信データは3MB以内にしてください。')
     try { raw = JSON.parse(String(raw)) } catch { invalid('JSON形式を確認してください。') }
   }
-  boundedJson(raw)
+  if (plain(raw) && raw.action === 'upload-paci') {
+    // ZIP bytes have their own bounded, canonical base64 and archive validation.
+    // Keep the general text/secret checks on every other field.
+    const { base64, ...metadata } = raw
+    boundedJson(metadata)
+    if (typeof base64 !== 'string' || base64.length > 2_800_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) invalid('PACIのZIP形式・サイズを確認してください。')
+  } else {
+    boundedJson(raw)
+  }
   return raw
 }
 export function createCompanionHandler({ service, authenticateUser, ownerId, companionToken, authenticateDevice, checkDeviceWrite }) {
