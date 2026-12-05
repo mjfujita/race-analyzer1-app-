@@ -124,3 +124,24 @@ test('selected race journal avoids unrelated observation reads while the day vie
  assert.deepEqual(scoped.body.predictions,day.body.predictions)
  assert.deepEqual(scoped.body.results,day.body.results)
 })
+
+test('saved records remain readable when day race observations are unavailable',async()=>{
+ const {handler,service,store}=await setup(),p=plan(),r=result()
+ await service.saveJournalRecord(p);await service.saveJournalRecord(r)
+ const get=store.get,list=store.list,reads=[]
+ store.get=async path=>{reads.push(path);if(path.includes('/races/'))throw new Error('JRDB observations unavailable');return get(path)}
+ store.list=async(path,options)=>{reads.push(path);if(path.includes('/races/')||path.includes('/race-index'))throw new Error('JRDB index unavailable');return list(path,options)}
+ const query={journal:'1',raceDate:race.raceDate,recordsOnly:'1'}
+ assert.equal((await request(handler,{query,token:null})).status,401)
+ assert.equal((await request(handler,{query,token:'other-token'})).status,403)
+ assert.equal((await request(handler,{query:{...query,recordsOnly:'false'}})).status,400)
+ assert.equal((await request(handler,{query:{...query,raceId:'../wrong'}})).status,400)
+ const response=await request(handler,{query})
+ assert.equal(response.status,200);assert.deepEqual(response.body.predictions,[p]);assert.deepEqual(response.body.results,[r])
+ assert.ok(response.body.receipts[p.id]);assert.ok(response.body.receipts[r.id]);assert.deepEqual(response.body.registrations,[])
+ assert.equal(Object.hasOwn(response.body,'official'),false)
+ assert.equal(Object.hasOwn(response.body,'legacy'),false)
+ assert.ok(reads.every(path=>!path.includes('/races/')&&!path.includes('/race-index')))
+ assert.equal((await request(handler,{query:{journal:'1',raceDate:race.raceDate}})).status,503)
+ store.get=get;store.list=list
+})

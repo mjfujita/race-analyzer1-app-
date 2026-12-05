@@ -266,6 +266,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     <div className="rca-page-title"><div><h1>{personalOnly||composerSource?'私の予想':'グループ・買い目比較'}</h1><p>{personalOnly||composerSource?'選んだグループと買い目を残し、着順・確定払戻と照合します。':'人気のまとまりと能力を確認し、着順を変えた案を比較します。'}</p></div>{onOpenAbility && <button className="rca-secondary" onClick={onOpenAbility}>能力・適性を詳しく見る</button>}</div>
     {loading && <p role="status" className="rca-notice">保存済みデータを読み込み中です。</p>}
     {(error || data.error) && <p role="alert" className="rca-error">{error || data.error}</p>}{message && <p role="status" className="rca-notice">{message}</p>}
+    {journal.detailsError&&<p role="alert" className="rca-notice">{journal.detailsError}</p>}
     {!personalOnly&&journal.error&&<p role="alert" className="rca-error">{journal.error}</p>}{!personalOnly&&journal.message&&<p role="status" className="rca-notice">{journal.message}</p>}
     {!personalOnly&&!composerSource&&onOpenPersonal&&<div><button className="rca-secondary" onClick={onOpenPersonal}>私の予想を開く</button></div>}
     {personalOnly&&!composerSource&&<PredictionJournalPanel journal={journal} race={race} field={field} legacy={ledger.groupPlans??[]} cloud={data.cloud} hasComposer={Boolean(composerSource)} onOpenGroups={onOpenGroups} />}
