@@ -7,28 +7,43 @@ const empty={predictions:[],results:[]}
 export function usePredictionJournal({userId,race,connected,revision,raceOnly=false}){
   const date=journalDate(race),raceId=raceOnly?String(race.id):null
   const [registrations,setRegistrations]=useState([]),[registrationReady,setRegistrationReady]=useState(false)
-  const [data,setData]=useState(empty),[remote,setRemote]=useState({receipts:{},legacy:[],official:[]}),[error,setError]=useState(''),[message,setMessage]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false)
-  const scope=useRef(''),refreshId=useRef(0),active=`${userId}:${date}:${raceId??'all'}`,saving=useRef(false)
+  const [data,setData]=useState(empty),[remote,setRemote]=useState({receipts:{},legacy:[],official:[]}),[error,setError]=useState(''),[message,setMessage]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[refreshing,setRefreshing]=useState(false),[detailsError,setDetailsError]=useState('')
+  const scope=useRef(''),refreshId=useRef(0),active=`${userId}:${date}:${raceId??'all'}`,saving=useRef(false),pending=useRef(null)
   const refresh=useCallback(async()=>{
     const requestId=++refreshId.current
-    setError('');setLoading(true)
+    pending.current?.abort()
+    const controller=new AbortController();pending.current=controller
+    const isCurrent=()=>scope.current===active&&refreshId.current===requestId
+    const signal=()=>AbortSignal.any([controller.signal,AbortSignal.timeout(20000)])
+    setError('');setDetailsError('');setLoading(true);setRefreshing(false)
     try{
       const local=readJournal(localStorage,userId,date)
       const localGroups=readGroupRegistrations(localStorage,userId,date)
       if(scope.current===active){setData(local);setRegistrations(localGroups)}
       if(connected){
-        const response=await fetchPredictionJournal(date,undefined,raceId)
-        const merged=await writeJournal(localStorage,userId,date,mergeJournal(local,response))
+        // Publish saved records before reading the much larger JRDB day archives.
+        // A failed background enrichment must never hide a successfully read prediction.
+        const response=await fetchPredictionJournal(date,signal(),raceId,true)
+        if(!isCurrent())return
+        const merged=await writeJournal(localStorage,userId,date,response)
         const groups=await writeGroupRegistrations(localStorage,userId,date,response.registrations??[])
-        if(scope.current===active&&refreshId.current===requestId){setData(merged);setRegistrations(groups);setRemote(old=>({...response,receipts:{...old.receipts,...response.receipts}}));setRegistrationReady(true)}
+        if(!isCurrent())return
+        setData(merged);setRegistrations(groups);setRemote(old=>({...old,...response,receipts:{...old.receipts,...response.receipts}}));setRegistrationReady(true);setLoading(false);setRefreshing(true)
+        try{
+          const details=await fetchPredictionJournal(date,signal(),raceId)
+          if(!isCurrent())return
+          const complete=await writeJournal(localStorage,userId,date,details)
+          const registrations=await writeGroupRegistrations(localStorage,userId,date,details.registrations??[])
+          if(isCurrent()){setData(complete);setRegistrations(registrations);setRemote(old=>({...details,receipts:{...old.receipts,...details.receipts}}))}
+        }catch(problem){if(isCurrent())setDetailsError(['TimeoutError','AbortError'].includes(problem.name)?'JRDBのレース情報の更新に時間がかかっています。保存済みの予想・結果は表示しています。':`JRDBのレース情報を更新できませんでした。保存済みの予想・結果は表示しています。${problem.message}`)}
       }else if(scope.current===active&&refreshId.current===requestId)setRegistrationReady(true)
     }catch(problem){if(scope.current===active&&refreshId.current===requestId)setError(problem.message)}
-    finally{if(scope.current===active&&refreshId.current===requestId)setLoading(false)}
+    finally{if(isCurrent()){setLoading(false);setRefreshing(false);pending.current=null}}
   },[userId,date,connected,active,raceId])
   // A race-data revision is a background refresh, not a new journal scope.
   // Keep the last confirmed registration while editing; the server still checks
   // replacesId and rejects stale cross-device updates on every save.
-  useEffect(()=>{scope.current=active;setRegistrationReady(false);setData(empty);setRegistrations([]);setRemote({receipts:{},legacy:[],official:[]});return()=>{scope.current=''}},[active])
+  useEffect(()=>{scope.current=active;setRegistrationReady(false);setData(empty);setRegistrations([]);setRemote({receipts:{},legacy:[],official:[]});return()=>{scope.current='';pending.current?.abort()}},[active])
   useEffect(()=>{void refresh()},[refresh,revision])
   const save=async record=>{
     if(saving.current)throw new Error('保存処理中です。')
@@ -73,5 +88,5 @@ export function usePredictionJournal({userId,race,connected,revision,raceOnly=fa
     try{for(const record of registrations)await saveGroupRegistration(record);for(const record of [...data.predictions,...data.results])await saveJournalRecord(record);await refresh();setMessage('保存済み記録をクラウドへ同期しました。')}
     catch(problem){setError(problem.message)}finally{saving.current=false;setBusy(false)}
   }
-  return {data,registrations,registrationReady,registerGroups,remote,error,message,loading,busy,save,refresh,resend,connected}
+  return {data,registrations,registrationReady,registerGroups,remote,error,detailsError,message,loading,refreshing,busy,save,refresh,resend,connected}
 }
