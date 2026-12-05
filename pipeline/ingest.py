@@ -249,8 +249,15 @@ def validate_snapshot(snapshot, expected_numbers):
         raise ValueError('Publication time or verified visible-at evidence is required')
     if (published is not None and published > observed) or observed > retrieved:
         raise ValueError('Observation/publication cannot follow retrieval')
-    if snapshot.get('kind') == 'observed' and observed.astimezone(JST).strftime('%Y%m%d') != snapshot['raceDate']:
-        raise ValueError('Observation date and race date differ')
+    if snapshot.get('kind') == 'observed':
+        observed_day = observed.astimezone(JST).date()
+        scheduled_day = datetime.strptime(snapshot['raceDate'], '%Y%m%d').date()
+        # Previous-day prices require direct capture evidence; legacy imports
+        # cannot silently reinterpret a clock-only label as a different day.
+        previous_day_visible = (scheduled_day - observed_day == timedelta(days=1)
+                                and visible and published is None and observed == retrieved)
+        if observed_day != scheduled_day and not previous_day_visible:
+            raise ValueError('Observation date and race date differ')
     if observed.astimezone(JST).strftime('%H:%M') != snapshot.get('time'):
         raise ValueError('Clock and observedAt differ')
     if not isinstance(expected_numbers, list):
