@@ -138,11 +138,24 @@ export async function runOnDemand(config,state,{action,python,save,sync,launch,n
           touched.add(race.raceDate);status.capturedRaces++
           acks.push(...requested.map(c=>({id:c.id,status:'completed'})))
         }catch(error){failures.push({raceId:race.raceId,code:error.code==='auth_required'?'auth_required':'capture_failed',message:'JRDBの取得を完了できませんでした。ログインを確認して手動で再取得してください。'});acks.push(...requested.map(c=>({id:c.id,status:'failed'})));if(error.code==='auth_required')break}
+        if(captures.length){
+          // Publish acquired races while the remaining JRDB pages are still loading.
+          // Replay the whole captured prefix: persistence is immutable/idempotent,
+          // so a failed checkpoint is retried without dropping an earlier capture.
+          try{
+            const input=join(config.stateDir,'capture-input.json');await save(input,captures)
+            status.addedRecords+=JSON.parse(await python(['-m','collector.persist','persist','--output',config.output,'--input',input])).added
+            await bundle(race.raceDate)
+          }catch{
+            // Keep the durable input and all captures for the next checkpoint and
+            // the existing final sync/retry path. Do not acknowledge commands here.
+          }
+        }
         await pause(1500)
       }
     }
   }finally{await context?.close()}
-  if(captures.length){const input=join(config.stateDir,'capture-input.json');await save(input,captures);status.addedRecords=JSON.parse(await python(['-m','collector.persist','persist','--output',config.output,'--input',input])).added}
+  if(captures.length){const input=join(config.stateDir,'capture-input.json');await save(input,captures);status.addedRecords+=JSON.parse(await python(['-m','collector.persist','persist','--output',config.output,'--input',input])).added}
   for(const command of commands.filter(c=>!unavailable.some(u=>u.id===c.id)))if(!acks.some(a=>a.id===command.id))acks.push({id:command.id,status:'failed'})
   state.pendingOnDemandAcks=acks;await persist()
   status.state=failures.length?'partial':'completed'
