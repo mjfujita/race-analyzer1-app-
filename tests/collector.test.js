@@ -1,4 +1,9 @@
 import test from 'node:test'
+import {spawnSync} from 'node:child_process'
+import {createCompanionService} from '../server/companion.js'
+import {memoryStore} from './fixtures/companion.js'
+import {importOddsSnapshots,readOddsHistory} from '../src/oddsHistory.js'
+import {groupOdds} from '../src/groupAnalysis.js'
 import assert from 'node:assert/strict'
 import { safeJrdbUrl, publicSource, postTimestamp, dueCaptures, parseVisibleRace, parseHistoryTable, capturePage } from '../collector/capture.mjs'
 import { chunkBundles, companionAction, synchronizePending, reportSyncFailure } from '../collector/run.mjs'
@@ -98,6 +103,48 @@ test('unknown publication is not forged; observed availability is explicit',()=>
   assert.equal(out.snapshots[0].sourcePublishedAt,null)
   assert.equal(out.snapshots[0].timingEvidence,'observed-visible-at')
   assert.equal(out.snapshots[0].availabilityAt,at)
+})
+test('previous-day live prices retain actual availability instead of a future race-day clock',()=>{
+  const input=raw();input.oddsLabel='単複表示：22:17現在オッズ';input.historyTable=history
+  const retrievedAt='2026-11-14T13:35:00.000Z'
+  const out=parseVisibleRace(input,race,{retrievedAt})
+  const observed=out.snapshots.filter(s=>s.kind==='observed')
+  assert.equal(observed.length,1)
+  assert.equal(observed[0].sourcePublishedAt,null)
+  assert.equal(observed[0].observedAt,retrievedAt)
+  assert.equal(observed[0].retrievedAt,retrievedAt)
+  assert.equal(observed[0].availabilityAt,retrievedAt)
+  assert.equal(observed[0].time,'22:35')
+  assert.deepEqual(observed[0].odds,{'1':3,'2':4.5})
+  assert.equal(out.observation.payload.priceStatus,'publication-time-unverified')
+  assert.throws(()=>parseVisibleRace(input,race,{retrievedAt:at}),/未来/)
+})
+test('previous-day capture persists in Python and round-trips through cloud to complete groups',async()=>{
+  const retrievedAt='2026-11-14T13:35:00.000Z'
+  const input=raw();input.oddsLabel='単複表示：22:17現在オッズ'
+  const capture=parseVisibleRace(input,race,{retrievedAt})
+  const persisted=spawnSync('python3',['-c',`
+import json,sys,tempfile
+from pathlib import Path
+from collector.persist import persist
+with tempfile.TemporaryDirectory() as directory:
+    print(persist(Path(directory)/'market.sqlite',[json.load(sys.stdin)]))
+`],{input:JSON.stringify(capture),encoding:'utf8'})
+  assert.equal(persisted.status,0,persisted.stderr)
+  assert.equal(Number(persisted.stdout.trim()),3)
+  const store=memoryStore(),service=createCompanionService({store,ownerId:'synthetic-owner',now:()=>Date.parse(retrievedAt)+1000})
+  const info={id:race.raceId,raceDate:race.raceDate,postTime:race.postTime,fieldSize:2,horses:race.horses.map(h=>({...h,no:h.horseNo}))}
+  await service.ingestBundle({schemaVersion:1,kind:'race-companion-bundle',generatedAt:retrievedAt,models:null,
+    status:{state:'ready',lastRunAt:retrievedAt},races:[{raceId:race.raceId,raceDate:race.raceDate,race:info,
+      snapshots:capture.snapshots,observations:[capture.observation]}]})
+  const result=await service.get({raceId:race.raceId,raceDate:race.raceDate})
+  const values=new Map(),storage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}
+  importOddsSnapshots('synthetic-next-day',result.snapshots,info,[1,2],storage)
+  const current=readOddsHistory('synthetic-next-day',{storage}).find(s=>s.kind==='observed')
+  assert.equal(current.observedAt,retrievedAt)
+  const groups=groupOdds(info.horses,current.odds,1.5)
+  assert.equal(groups.complete,true)
+  assert.equal(groups.groups.flatMap(g=>g.horses).length,2)
 })
 test('final price labels never become pre-race snapshots, and visible payouts stay distinct',()=>{
   const input=raw();input.oddsLabel='単勝最終オッズ';input.rows[0].se_tyakujun='1';input.rows[1].se_tyakujun='2'

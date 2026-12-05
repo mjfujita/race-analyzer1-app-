@@ -170,6 +170,20 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_snapshot(s, [1, 2])
 
+    def test_previous_day_observed_prices_require_direct_visible_evidence(self):
+        s = snapshot_fixture()
+        s.update(observedAt='2026-11-14T22:35:00+09:00',
+                 retrievedAt='2026-11-14T22:35:00+09:00', time='22:35',
+                 sourcePublishedAt=None, timingEvidence='observed-visible-at',
+                 availabilityAt='2026-11-14T22:35:00+09:00')
+        validate_snapshot(s, [1, 2])
+        for changes in [dict(timingEvidence=None),
+                        dict(sourcePublishedAt='2026-11-14T22:17:00+09:00'),
+                        dict(observedAt='2026-11-13T22:35:00+09:00'),
+                        dict(observedAt='2026-11-16T22:35:00+09:00')]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                validate_snapshot({**s, **changes}, [1, 2])
+
     def test_invalid_batch_is_atomic(self):
         with tempfile.TemporaryDirectory() as folder, closing(open_store(Path(folder)/'derived.sqlite')) as c:
             s = snapshot_fixture()

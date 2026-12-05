@@ -139,7 +139,10 @@ export function parseVisibleRace(raw, race, { retrievedAt=new Date().toISOString
   const finalPrice=/単勝最終オッズ|確定オッズ/.test(raw.oddsLabel??'')
   const clock=/([01]?\d|2[0-3]):([0-5]\d)\s*現在/.exec(raw.oddsLabel??'')
   const clockText=clock?`${clock[1].padStart(2,'0')}:${clock[2]}`:null
-  const sourcePublishedAt=clockText?timestampForClock(race.raceDate,clockText):null
+  // A clock-only label has no publication date. Before race day, keep the
+  // actual visible-at evidence instead of assigning the upcoming race date.
+  const retrievedDay=new Date(Date.parse(retrievedAt)+9*3600000).toISOString().slice(0,10).replaceAll('-','')
+  const sourcePublishedAt=clockText&&retrievedDay>=race.raceDate?timestampForClock(race.raceDate,clockText):null
   if(sourcePublishedAt&&Date.parse(sourcePublishedAt)>Date.parse(retrievedAt)) throw new Error('表示元のオッズ時刻が取得時刻より未来です。')
   const observedAt=sourcePublishedAt ?? retrievedAt
   const weather=String(raw.weather??'').match(/小雨|小雪|晴|曇|雨|雪/)?.[0]??null
@@ -164,7 +167,7 @@ export function parseVisibleRace(raw, race, { retrievedAt=new Date().toISOString
   const snapshots=history.snapshots.filter(snapshot=>Object.keys(snapshot.odds).length===active.length
     && active.every(horse=>snapshot.odds[horse.horseNo]!=null))
   if(Object.keys(winOdds).length===active.length&&!finalPrice) {
-    snapshots.push({schemaVersion:2,id:hash(['win',eventId]),raceId:race.raceId,raceDate:race.raceDate,kind:'observed',time:clockText??new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'}).format(new Date(observedAt)),
+    snapshots.push({schemaVersion:2,id:hash(['win',eventId]),raceId:race.raceId,raceDate:race.raceDate,kind:'observed',time:(sourcePublishedAt?clockText:null)??new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tokyo',hour:'2-digit',minute:'2-digit'}).format(new Date(observedAt)),
       observedAt,sourcePublishedAt,retrievedAt,source,odds:winOdds,revisionOf:null,activeHorseNumbers:payload.activeHorseNumbers,availabilityAt:retrievedAt,timingEvidence:'observed-visible-at'})
   }
   if(Object.keys(baselineOdds).length===active.length)snapshots.push({schemaVersion:2,id:hash(['baseline',eventId]),raceId:race.raceId,raceDate:race.raceDate,kind:'baseline',
