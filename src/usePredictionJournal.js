@@ -4,11 +4,11 @@ import {fetchPredictionJournal,saveJournalRecord} from './cloudStore.js'
 import {readGroupRegistrations,writeGroupRegistrations,mergeGroupRegistrations} from './groupRegistration.js'
 import {saveGroupRegistration} from './cloudStore.js'
 const empty={predictions:[],results:[]}
-export function usePredictionJournal({userId,race,connected,revision}){
-  const date=journalDate(race)
+export function usePredictionJournal({userId,race,connected,revision,raceOnly=false}){
+  const date=journalDate(race),raceId=raceOnly?String(race.id):null
   const [registrations,setRegistrations]=useState([]),[registrationReady,setRegistrationReady]=useState(false)
   const [data,setData]=useState(empty),[remote,setRemote]=useState({receipts:{},legacy:[],official:[]}),[error,setError]=useState(''),[message,setMessage]=useState(''),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false)
-  const scope=useRef(''),refreshId=useRef(0),active=`${userId}:${date}`,saving=useRef(false)
+  const scope=useRef(''),refreshId=useRef(0),active=`${userId}:${date}:${raceId??'all'}`,saving=useRef(false)
   const refresh=useCallback(async()=>{
     const requestId=++refreshId.current
     setError('');setLoading(true)
@@ -17,14 +17,14 @@ export function usePredictionJournal({userId,race,connected,revision}){
       const localGroups=readGroupRegistrations(localStorage,userId,date)
       if(scope.current===active){setData(local);setRegistrations(localGroups)}
       if(connected){
-        const response=await fetchPredictionJournal(date)
+        const response=await fetchPredictionJournal(date,undefined,raceId)
         const merged=await writeJournal(localStorage,userId,date,mergeJournal(local,response))
         const groups=await writeGroupRegistrations(localStorage,userId,date,response.registrations??[])
         if(scope.current===active&&refreshId.current===requestId){setData(merged);setRegistrations(groups);setRemote(old=>({...response,receipts:{...old.receipts,...response.receipts}}));setRegistrationReady(true)}
       }else if(scope.current===active&&refreshId.current===requestId)setRegistrationReady(true)
     }catch(problem){if(scope.current===active&&refreshId.current===requestId)setError(problem.message)}
     finally{if(scope.current===active&&refreshId.current===requestId)setLoading(false)}
-  },[userId,date,connected,active])
+  },[userId,date,connected,active,raceId])
   // A race-data revision is a background refresh, not a new journal scope.
   // Keep the last confirmed registration while editing; the server still checks
   // replacesId and rejects stale cross-device updates on every save.

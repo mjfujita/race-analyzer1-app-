@@ -123,8 +123,9 @@ export function enrichCloudHorses(horses, cloudRace) {
   })
 }
 
-export function fetchPredictionJournal(raceDate,signal){
-  return request(`/api/companion?journal=1&raceDate=${encodeURIComponent(raceDate)}`,{signal:signal??AbortSignal.timeout(20000)})
+export function fetchPredictionJournal(raceDate,signal,raceId){
+  const selected=raceId?`&raceId=${encodeURIComponent(raceId)}`:''
+  return request(`/api/companion?journal=1&raceDate=${encodeURIComponent(raceDate)}${selected}`,{signal:signal??AbortSignal.timeout(20000)})
 }
 export function saveJournalRecord(record){
   return request('/api/companion',{signal:AbortSignal.timeout(20000),body:{action:'save-journal',record}})
