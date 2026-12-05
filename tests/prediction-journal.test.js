@@ -95,3 +95,32 @@ test('server rejects backdated corrections without poisoning existing history',a
  await assert.rejects(()=>service.saveJournalRecord(tooEarly),/訂正順序/)
  const data=await service.getPredictionJournal({raceDate:race.raceDate});assert.equal(data.results.length,1)
 })
+
+test('selected race journal avoids unrelated observation reads while the day view remains complete',async()=>{
+ const {service,store,handler}=await setup(),other={...race,id:'DEMO260812',raceNo:12}
+ await service.ingestBundle({schemaVersion:1,kind:'race-companion-bundle',generatedAt:at,status:{state:'ready',lastRunAt:at},races:[{raceId:other.id,raceDate:other.raceDate,race:{...other,horses},snapshots:[{...snapshot,raceId:other.id}],observations:[]}]})
+ await service.saveJournalRecord(plan())
+ await service.saveJournalRecord(result())
+ const query={journal:'1',raceDate:race.raceDate,raceId:race.id}
+ assert.equal((await request(handler,{query,token:null})).status,401)
+ assert.equal((await request(handler,{query,token:'other-token'})).status,403)
+ assert.equal((await request(handler,{query:{...query,raceId:'../invalid'}})).status,400)
+ assert.equal((await request(handler,{query:{...query,raceId:''}})).status,400)
+ assert.equal((await request(handler,{query:{...query,unexpected:'1'}})).status,400)
+ const get=store.get,list=store.list,reads=[]
+ store.get=async path=>{reads.push(path);if(path.includes(`/races/${other.raceDate}/${other.id}/`))throw new Error('unrelated race is unavailable');return get(path)}
+ store.list=async(path,options)=>{reads.push(path);if(path.includes(`/races/${other.raceDate}/${other.id}/`))throw new Error('unrelated race is unavailable');return list(path,options)}
+ const scoped=await request(handler,{query})
+ assert.equal(scoped.status,200)
+ assert.deepEqual(scoped.body.races.map(r=>r.id),[race.id])
+ assert.deepEqual(scoped.body.predictions,[plan()])
+ assert.deepEqual(scoped.body.results,[result()])
+ assert.equal(reads.filter(path=>path.endsWith('/observations')).length,1)
+ assert.equal(reads.filter(path=>path.endsWith('/groupPlans')).length,1)
+ // Restoring the unrelated store lets the unchanged day query include both races.
+ store.get=get;store.list=list
+ const day=await request(handler,{query:{journal:'1',raceDate:race.raceDate}})
+ assert.equal(day.status,200);assert.equal(day.body.races.length,2)
+ assert.deepEqual(scoped.body.predictions,day.body.predictions)
+ assert.deepEqual(scoped.body.results,day.body.results)
+})

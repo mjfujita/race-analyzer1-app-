@@ -62,7 +62,7 @@ export default function GroupWorkspace(props) {
 }
 
 function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSyncLedger, onOpenAbility, review, syncedGroupReceipts, loading = false,groupDisplay,onGroupDisplayChange,personalOnly=false,onOpenPersonal,onOpenGroups,onOpenResults }) {
-  const journal=usePredictionJournal({userId,race,connected:Boolean(onSyncLedger),revision:cloudRevision})
+  const journal=usePredictionJournal({userId,race,connected:Boolean(onSyncLedger),revision:cloudRevision,raceOnly:true})
   const [data,setData] = useState(() => load(userId,race))
   const [initialGroup]=useState(()=>{
     const config=matchingGroupPreference(race,groupDisplay)

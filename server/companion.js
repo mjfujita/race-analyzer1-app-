@@ -582,8 +582,8 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
     if(!created.created){if(contentHash(created.existing.record)!==contentHash(record))conflict('同じIDに異なる登録があります。');return {ok:true,receivedAt:created.existing.receivedAt}}
     return {ok:true,receivedAt}
   }
-  async function getPredictionJournal({raceDate}) {
-    validateRaceKey('day',raceDate)
+  async function getPredictionJournal({raceDate,raceId}) {
+    validateRaceKey(raceId??'day',raceDate)
     const journal={predictions:[],results:[],receipts:{},legacy:[],official:[],races:[],automaticGroups:[],resultDetails:[]}
     for(const kind of ['predictions','results']){
       const rows=await list(`${prefix}/prediction-journal/${raceDate}/${kind}`,{limit:1000,complete:true})
@@ -596,7 +596,11 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
       })
     }
     const merged=mergeJournal({predictions:[],results:[]},journal)
-    const races=await availableRaces(raceDate)
+    // Editing one race must not wait for all 36 races and their observation archives.
+    // The day-wide results view retains the existing complete journal query.
+    const selected=raceId?await store.get(`${prefix}/race-index/${raceDate}/${raceId}.json`):null
+    if(selected&&(selected.id!==raceId||selected.raceDate!==raceDate))conflict('保存済みの開催情報が一致しません。')
+    const races=raceId?(selected?[selected]:[]):await availableRaces(raceDate)
     await forEachBounded(races,4,async race=>{
       const [latestRow]=await list(`${racePrefix(race.id,raceDate)}/observations`,{limit:1,column:'created_at',order:'desc'})
       const payload=latestRow?await store.get(latestRow.path):null
@@ -734,7 +738,9 @@ export function createCompanionHandler({ service, authenticateUser, ownerId, com
         if(query.workspace==='1'&&Object.keys(query).length===1)return await replyToViewer(service.workspace.state())
         if (query.catalog === '1' && Object.keys(query).length === 1) return await replyToViewer(service.getCatalog())
         if(query.progress==='1'&&Object.keys(query).length===2&&typeof query.raceDate==='string')return await replyToViewer(service.getRaceProgress({raceDate:query.raceDate}))
-        if(query.journal==='1'&&Object.keys(query).length===2&&typeof query.raceDate==='string')return await replyToViewer(service.getPredictionJournal({raceDate:query.raceDate}))
+        if(query.journal==='1'&&typeof query.raceDate==='string'
+          &&Object.keys(query).every(key=>['journal','raceDate','raceId'].includes(key))
+          &&(query.raceId===undefined||typeof query.raceId==='string'))return await replyToViewer(service.getPredictionJournal({raceDate:query.raceDate,...(query.raceId!==undefined?{raceId:query.raceId}:{})}))
         if (query.dashboard === '1' && Object.keys(query).length === 1) return await replyToViewer(service.getDashboard())
         if(query.capture==='1'&&Object.keys(query).length===3&&typeof query.raceId==='string'&&typeof query.raceDate==='string') return await replyToViewer(service.getCaptureRequest({raceId:query.raceId,raceDate:query.raceDate}))
         if (Object.keys(query).some(key => !['raceId', 'raceDate'].includes(key)) || Object.values(query).some(value => typeof value !== 'string')) invalid('取得条件が不正です。')
