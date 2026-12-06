@@ -88,6 +88,23 @@ test('dashboard returns only owner-scoped evidence for the current JST day', asy
   assert.equal(races[0].receipt, null)
 })
 
+test('dashboard reports complete acquired odds even hours before cutoff, without weakening decision timing',async()=>{
+  const {service}=setup(),data=bundle()
+  data.races[0].race.horses=[{no:1},{no:2}]
+  data.races[0].race.postTime='1840'
+  await service.ingestBundle(data)
+  const summary=await service.getDashboard()
+  assert.equal(summary.races[0].oddsRetrievedAt,at)
+  const {snapshotTiming}=await import('../src/raceTime.js')
+  assert.equal(snapshotTiming(data.races[0].snapshots[0],data.races[0].race).eligible,false)
+  assert.match(snapshotTiming(data.races[0].snapshots[0],data.races[0].race).reason,/分前/)
+  const partial=bundle();partial.races[0].raceId='partial';partial.races[0].race={...data.races[0].race,id:'partial'}
+  partial.races[0].snapshots=[{...data.races[0].snapshots[0],raceId:'partial',odds:{1:3}}]
+  partial.races[0].observations=[]
+  await service.ingestBundle(partial)
+  assert.equal((await service.getDashboard()).races.find(r=>r.id==='partial').oddsRetrievedAt,null)
+})
+
 test('empty dashboard distinguishes the published calendar and the absence of programme data', async () => {
   const atMidnight = Date.parse('2026-11-16T15:00:00.000Z')
   const store = memoryStore()
