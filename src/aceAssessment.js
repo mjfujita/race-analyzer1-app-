@@ -60,6 +60,7 @@ export function buildAceAssessment({race,horses=[],statistics=[],cloud=null,even
   const styleCounts=[1,2,3,4].map(code=>active.filter(h=>h.running_style===code).length)
   const knownStyles=styleCounts.reduce((a,b)=>a+b,0)
   const isDebut=/新馬/.test(race?.name??'')
+  const hasComparableHistory=assessments.some(h=>!h.cancelled&&h.history.runs>0)
   const rows=assessments.map(h=>{
     const horse=horses.find(row=>Number(row.no)===h.no)??{},stat=stats.get(h.no)??{}
     const p=predicted.get(h.no),pos=positions.get(h.no),rank=p?1+prediction.field.filter(x=>x.probability>p.probability+1e-12).length:null
@@ -108,7 +109,10 @@ export function buildAceAssessment({race,horses=[],statistics=[],cloud=null,even
       {key:'connections',label:'枠・斤量・騎手・厩舎',known:frame!==null||carried!==null||Boolean(rider)||Boolean(trainer),text:`枠${frame??'未取得'} ／ 斤量${carried??'未取得'}${carried!==null?'kg':''} ／ 騎手${rider??'未取得'} ／ 厩舎${trainer??'未取得'}。比較実績・乗替わり効果の裏付けがなければ優劣は付けません。`},
     ]
     return {no:h.no,name:h.name,role,conclusion,rank,held,supports,concerns,factors,knownCount:factors.filter(f=>f.known).length,
-      probabilities:!held&&pos?{win:pos[0],second:pos[1],third:pos[2],top3:pos.reduce((sum,n)=>sum+n,0)}:null,
+      // A held axis recommendation does not invalidate an existing full-field model.
+      // Keep debut/all-history-missing races held, and never remove a runner or renormalize.
+      probabilityLimited:Boolean(held&&!h.cancelled&&!horse.scratched&&!isDebut&&p&&pos&&hasComparableHistory),
+      probabilities:!h.cancelled&&!horse.scratched&&!isDebut&&hasComparableHistory&&pos?{win:pos[0],second:pos[1],third:pos[2],top3:pos.reduce((sum,n)=>sum+n,0)}:null,
       expectedReturn:!held&&p&&odds?p.probability*odds:null,contributions:p?[...(p.contributions??[]),...(p.contextContributions??[])]:[]}
   })
   const leaders=rows.filter(h=>!h.held&&h.rank<=2).sort((a,b)=>a.rank-b.rank||a.no-b.no)

@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {groupOdds} from '../src/groupAnalysis.js'
+import {summarizeGroupProbabilities} from '../src/groupProbabilities.js'
 import {buildAceAssessment} from '../src/aceAssessment.js'
 import {race,horses,statistics,demoSnapshots} from '../dev/fixtures.js'
 
@@ -65,6 +67,25 @@ test('missing field, no history, new horses and cancellations hold axis judgment
   const cancelled=build({horses:field.map(h=>({...h,cancelled:h.no===1}))})
   assert.equal(cancelled.rows[0].role,'出走対象外')
   assert.equal(cancelled.rows[0].probabilities,null)
+})
+
+test('one history-limited runner retains full-field reference probabilities while its axis remains held',()=>{
+  const original=build()
+  const report=build({horses:field.map(h=>h.no===6?{...h,pastRuns:[]}:h)})
+  const limited=report.rows.find(h=>h.no===6)
+  assert.equal(limited.held,true)
+  assert.equal(limited.role,'軸判断を保留')
+  assert.equal(limited.probabilityLimited,true)
+  assert.ok(limited.probabilities.win>0)
+  assert.equal(limited.expectedReturn,null)
+  assert.deepEqual(report.outcomes,original.outcomes)
+  for(const key of ['win','second','third'])assert.ok(Math.abs(report.rows.reduce((n,h)=>n+h.probabilities[key],0)-1)<1e-10)
+  const groups=summarizeGroupProbabilities(groupOdds(field,{1:2,2:2,3:10,4:10,5:10,6:10,7:50,8:50}),report)
+  assert.ok(groups.every(g=>g.status==='ready'))
+  assert.ok(Math.abs(groups.reduce((n,g)=>n+g.win,0)-1)<1e-10)
+  assert.ok(groups.every(g=>g.limitedHistory.length===1&&g.limitedHistory[0].no===6))
+  const missing=build({horses:field.map(h=>h.no===6?{...h,idm:null,pastRuns:[]}:h),statistics:statistics.filter(s=>s.horse_no!==6)})
+  assert.ok(missing.rows.every(h=>h.probabilities===null))
 })
 
 test('a verified withdrawal preserves complete active horse probabilities and normalized ordered outcomes',()=>{

@@ -27,7 +27,7 @@ export function summarizeGroupProbabilities(grouping,assessment,excluded=[]) {
     const win=bounded(positions[0])
     const leaders=horses.map(h=>({no:h.no,name:h.name,win:byNo.get(h.no).probabilities.win}))
       .sort((a,b)=>b.win-a.win || a.no-b.no).map(h=>({...h,share:win>0?bounded(h.win/win):null}))
-    return {...base,status:'ready',win,second:bounded(positions[1]),third:bounded(positions[2]),anyTop3:bounded(anyTop3),firstTwo:bounded(firstTwo),multipleTop3:bounded(multipleTop3),
+    return {...base,status:'ready',limitedHistory:active.filter(h=>h.probabilityLimited).map(h=>({no:h.no,name:h.name})),win,second:bounded(positions[1]),third:bounded(positions[2]),anyTop3:bounded(anyTop3),firstTwo:bounded(firstTwo),multipleTop3:bounded(multipleTop3),
       averageWin:win/horses.length,baselineWin:horses.length/active.length,relativeWin:win/(horses.length/active.length),leaders}
   })
 }
