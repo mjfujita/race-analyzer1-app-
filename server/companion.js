@@ -234,9 +234,11 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
     const race = stored ? raceMeta(stored.race) : item
     const horses = stored?.race.race.horses ?? []
     const field = horses.filter(horse => !horse.cancelled).map(horse => Number(horse.no))
+    // Acquisition status is independent of freshness at the decision cutoff.
+    // Keep provenance, field, cutoff and future-time checks; prediction timing stays unchanged.
     const odds = (stored?.race.snapshots ?? []).filter(row => row.kind === 'observed' && field.length >= 2
       && Object.keys(row.odds).length === field.length && field.every(no => Object.hasOwn(row.odds, no))
-      && snapshotTiming(row, race).eligible && Date.parse(row.retrievedAt) <= timestamp)
+      && snapshotTiming(row, race, { maxAgeMinutes: Infinity }).eligible && Date.parse(row.retrievedAt) <= timestamp)
       .sort((a, b) => Date.parse(b.retrievedAt) - Date.parse(a.retrievedAt))[0]
     return { ...race, oddsRetrievedAt: odds?.retrievedAt ?? null, ...(groupPlans.length ? { hasGroupPlan:true } : {}), hasForecast: forecasts.length > 0 || groupPlans.length > 0 || Boolean(receipt),
       receipt: receipt ? { ownerId, raceId: id, raceDate, forecastId: receipt.forecastId, receivedAt: receipt.receivedAt } : null,

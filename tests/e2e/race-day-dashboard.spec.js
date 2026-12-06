@@ -74,7 +74,7 @@ test('the signed-in home shows race progress, opens the correct forecast, and li
 
   await page.getByRole('button', { name: 'グループを確認', exact: true }).scrollIntoViewIfNeeded()
   expect(await page.evaluate(()=>window.scrollY)).toBeGreaterThan(0)
-  await page.getByRole('button', { name: 'グループを確認', exact: true }).click()
+  await page.getByRole('button', { name: '京都11Rのグループを確認', exact: true }).click()
   await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBe(0)
   await expect(page.getByRole('navigation',{name:'選択中のレースの分析'}).getByRole('button',{name:'グループ・買い目',exact:true})).toHaveAttribute('aria-current','page')
   await expect(page.getByRole('button',{name:'軸候補',exact:true})).toHaveCount(0)
