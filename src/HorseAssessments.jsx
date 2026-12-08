@@ -9,13 +9,13 @@ import {formatRaceTime,validTimestamp} from './raceTime.js'
 const recordText=record=>record.runs===null?'比較材料未取得':record.runs?`${record.topThree}/${record.runs}走が3着内`:'該当走なし'
 const runDate=date=>date.length===8?`${date.slice(0,4)}/${date.slice(4,6)}/${date.slice(6)}`:`${date.slice(0,4)}/${date.slice(4,6)}（日付未取得）`
 
-export default function HorseAssessments({race,horses=[],statistics=[],userId,asOf=null,initialHorseNo='all',detail=false,cloudRevision=0,review=null}){
+export default function HorseAssessments({race,horses=[],statistics=[],userId,asOf=null,initialHorseNo='all',detail=false,cloudRevision=0,review=null,probabilityMode='indices',indexPreview=false}){
   const [selected,setSelected]=useState(String(initialHorseNo)),[beforeCutoff,setBeforeCutoff]=useState(true)
   const assessments=useMemo(()=>assessHorses(race,horses,statistics),[race,horses,statistics])
   // Read-only owner cache; the ACE analysis never adopts models or writes forecasts.
   const cloud=readCloudRace(userId,race)
   const context=assessmentContext(race,cloud,{beforeCutoff,asOf})
-  const ace=useAceAssessment({race,horses,statistics,userId,cloudRevision,review,asOf})
+  const ace=useAceAssessment({race,horses,statistics,userId,cloudRevision,review,asOf,probabilityMode,indexPreview})
   const source=context.source
   const sourceLabel=/^https?:\/\/(?:www\.)?jrdb\.com(?:\/|$)/i.test(source?.source??'')?'JRDB直前情報':'取得済み直前情報'
   const rows=assessments.filter(h=>selected==='all'||String(h.no)===selected).sort((a,b)=>a.no-b.no)
@@ -31,6 +31,7 @@ export default function HorseAssessments({race,horses=[],statistics=[],userId,as
       <details className="mt-3 text-sm"><summary className="font-semibold text-sky-800 cursor-pointer">評価の読み方・対象範囲</summary><p className="rca-muted mt-2">今回の評価は、出走時IDMの相対順位と取得した近走の事実から作った説明です。IDMは高い値ほど上位、同値は同順位。実績はレース当日より前の直近最大5走で、同じ芝・ダート等の区分を比較します。近い距離は±200m、同場同距離は競馬場と距離が一致する走です。日付不明・同日以降の走は評価に使いません。距離実績やパドック点を機械的に加点せず、勝率・買い目は変更しません。</p></details>
     </div>
     <section className="rca-panel" aria-label="ACEのレース全体の見立て"><h2>ACEのレース全体の見立て</h2><p className="text-sm leading-relaxed mt-3">{ace.summary}</p>
+      {ace.indexModel&&<p className={ace.indexModel.retrospective?'rca-notice':'rca-muted'}>{ace.indexModel.active?'検証指数モデル。':''}{ace.indexModel.reason}</p>}
       <p className="rca-muted mt-2">評価の参照上限：{formatRaceTime(ace.boundary)}。取得データと既存モデルによる自動分析です。文章は下記のルールで生成し、別の生成AIが原文を読んで採点したものではありません。</p>
       {ace.error&&<p role="alert" className="rca-error mt-2">{ace.error}</p>}
       <details className="mt-3"><summary className="text-sm font-semibold text-sky-800 cursor-pointer">ACE評価の方法と使用モデル</summary><p className="rca-muted mt-2">出走時IDMと日付を確認できる過去走を比較し、検証済みの補正だけを確率へ反映します。勝率モデル上位2頭を勝ち候補、3〜5位を上位の相手候補とする表示ルールです。同順位は同じ扱い。新馬戦・過去走なし・全頭の能力不足では軸判断を保留します。これは着順の統計的な判定基準ではありません。能力ページでは日付を確認できる過去走から条件実績を再集計するため、元の集計値や参照時点が異なる画面とは確率が変わる場合があります。パドックのチェックを外しても、締切後の参考情報はACE予想へ入りません。</p>

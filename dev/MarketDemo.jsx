@@ -28,13 +28,19 @@ if (import.meta.env.MODE === 'phone-review' && !globalThis.crypto.randomUUID) {
   }
 }
 const userId = `synthetic-demo-${state}`
+const indexFixture=state.startsWith('groups-index-')
+const fixtureRace=indexFixture?{...race,id:'INDEX261212',raceDate:state==='groups-index-past'?'20261206':'20261212'}:race
+const fixtureSnapshots=indexFixture?demoSnapshots().map(s=>({...s,raceId:fixtureRace.id,raceDate:fixtureRace.raceDate,
+  ...Object.fromEntries(['observedAt','retrievedAt','sourcePublishedAt'].map(k=>[k,s[k].replace('2026-11-15',state==='groups-index-past'?'2026-12-06':'2026-12-12')]))})):demoSnapshots()
+const indexStatistics=statistics.map((s,i)=>({...s,jockey_idx:i===3?3.8:1,info_idx:i%3,total_idx:s.idm+2,
+  training_idx:i===3?30:i,stable_idx:i===3?25:0,gekisou_idx:10+i}))
 if(state==='results-payouts-local-review')seedFullPayoutResultsFixture(localStorage,userId)
 if(state==='results-local-review')seedRaceResultsFixture(localStorage,userId)
 if(state==='personal-results-local-review')seedPersonalResultFixture(localStorage,userId)
 const useAssessmentFixture = state.startsWith('ace') || state === 'groups-local-review'
 const connected = state === 'connected-test' || state.startsWith('groups-connected') || state.startsWith('personal-connected') || state.startsWith('results-connected')
-if (!connected && state !== 'empty' && state !== 'anchors-empty' && !localStorage.getItem(oddsStorageKey(userId, race))) {
-  localStorage.setItem(oddsStorageKey(userId, race), state === 'error' ? '{broken' : JSON.stringify(demoSnapshots()))
+if (!connected && state !== 'empty' && state !== 'anchors-empty' && !localStorage.getItem(oddsStorageKey(userId, fixtureRace))) {
+  localStorage.setItem(oddsStorageKey(userId, fixtureRace), state === 'error' ? '{broken' : JSON.stringify(fixtureSnapshots))
 }
 function Demo() {
   const [tab, setTab] = useState(state.startsWith('results') ? 'results' : state.startsWith('ace') ? 'ability' : state.startsWith('personal') ? 'personal' : state.startsWith('groups') ? 'groups' : state.startsWith('review') ? 'review' : state.startsWith('anchors') ? 'anchors' : 'final')
@@ -44,7 +50,7 @@ function Demo() {
   const onGroupDisplayChange=useCallback(value=>setGroupDisplay(previous=>JSON.stringify(previous)===JSON.stringify(value)?previous:value),[])
   const empty = state === 'empty'||state==='anchors-empty'
   const { sync, refresh } = useCompanion({ userId: connected ? userId : null, race, horses })
-  const props = { workspace:state.startsWith('pace-links'),groupDisplay,onGroupDisplayChange,race, horses:state==='groups-connected-withdrawal'?enrichCloudHorses(horses,sync.data?.race):useAssessmentFixture?aceHorses:state==='assessment'?assessmentHorses:horses, statistics: empty||state==='pace-links-missing' ? [] : state==='assessment'?assessmentStatistics:statistics, earlierRaces, userId, cloudRevision: cloudRevision + sync.revision,
+  const props = { workspace:state.startsWith('pace-links'),groupDisplay,onGroupDisplayChange,race:fixtureRace, horses:indexFixture?aceHorses:state==='groups-connected-withdrawal'?enrichCloudHorses(horses,sync.data?.race):useAssessmentFixture?aceHorses:state==='assessment'?assessmentHorses:horses, statistics: indexFixture?indexStatistics:empty||state==='pace-links-missing' ? [] : state==='assessment'?assessmentStatistics:statistics, earlierRaces, userId, cloudRevision: cloudRevision + sync.revision,
     syncedGroupReceipts:sync.data?.groupReceipts, loading:sync.loading,
     syncedReceipts: sync.data?.receipts, onSyncLedger: connected || state === 'cloud-test' ? syncLedgerToCloud : undefined,
     onOpenAbility: () => setTab('ability'), onOpenPace: () => setTab('pace'), onSelectRace: () => {}, onSelectHorse: () => {} }

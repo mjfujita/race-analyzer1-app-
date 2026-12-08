@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "modelType": "jrdb-index-pl-v1",
+  "featureSchema": "jrdb-index-rank-v1",
+  "id": "jrdb-index-pl-6f757b6dd2a7fd13",
+  "generatedAt": "2026-12-08T14:11:54.299Z",
+  "trainedThrough": "20260502",
+  "validatedThrough": "20260830",
+  "features": [
+    "idm",
+    "jockey_idx",
+    "info_idx",
+    "total_idx",
+    "training_idx",
+    "stable_idx",
+    "gekisou_idx"
+  ],
+  "coefficients": [
+    0.6454907712766143,
+    1.0758826229049614,
+    0.3257261562719428,
+    -0.14827292866427966,
+    0.7943017507485576,
+    0.11389163645721016,
+    0.19599367811826268
+  ],
+  "baselineCoefficients": [
+    1.25,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "status": "research",
+  "accepted": true,
+  "target": "Joint ordered top-three Plackett-Luce likelihood; one strength vector, not independent position classifiers",
+  "validation": {
+    "method": "chronological-date-split",
+    "selection": "calibration-only",
+    "releaseGate": "joint NLL improves; win NLL <= baseline + .02; summed position marginal Brier improves",
+    "periods": {
+      "train": {
+        "from": "20250105",
+        "to": "20251005",
+        "races": 2317,
+        "dates": 83
+      },
+      "calibration": {
+        "from": "20251011",
+        "to": "20260502",
+        "races": 686,
+        "dates": 28
+      },
+      "holdout": {
+        "from": "20260503",
+        "to": "20260830",
+        "races": 83,
+        "dates": 28
+      }
+    },
+    "trials": [
+      {
+        "penalty": 0.005,
+        "coefficients": [
+          0.6454907712766143,
+          1.0758826229049614,
+          0.3257261562719428,
+          -0.14827292866427966,
+          0.7943017507485576,
+          0.11389163645721016,
+          0.19599367811826268
+        ],
+        "calibrationJointLogLoss": 6.265786875864205
+      },
+      {
+        "penalty": 0.02,
+        "coefficients": [
+          0.7382638610298338,
+          0.739506573175005,
+          0.369893084903513,
+          -0.007027745743569945,
+          0.610673586688642,
+          0.19644605133562767,
+          0.1991796524837146
+        ],
+        "calibrationJointLogLoss": 6.297100257093063
+      },
+      {
+        "penalty": 0.1,
+        "coefficients": [
+          1.0206392842083727,
+          0.35987813343227815,
+          0.26301364623374535,
+          0.0575259078179815,
+          0.3254608601892476,
+          0.20052683612455757,
+          0.14874991930222414
+        ],
+        "calibrationJointLogLoss": 6.398679348619088
+      }
+    ],
+    "holdout": {
+      "baseline": {
+        "races": 83,
+        "conditionalLogLoss": [
+          2.1174554260121448,
+          1.9932898629497522,
+          2.1479630899570936
+        ],
+        "jointLogLoss": 6.25870837891899,
+        "marginalBrier": [
+          0.8565171261515462,
+          0.8620558797472524,
+          0.8988796120888025
+        ]
+      },
+      "candidate": {
+        "races": 83,
+        "conditionalLogLoss": [
+          2.0046201920328217,
+          1.9551737426758298,
+          2.1576949658317854
+        ],
+        "jointLogLoss": 6.117488900540437,
+        "marginalBrier": [
+          0.832371970746509,
+          0.862624168468678,
+          0.8951932367680191
+        ]
+      }
+    }
+  },
+  "audit": {
+    "excluded": {
+      "identity-or-abnormal-result": 439,
+      "incomplete-field": 1666
+    },
+    "timing": "historical-input-time-unverified",
+    "missing": "historical-parser-zero-default-unverified",
+    "races": 3086,
+    "dates": 139,
+    "inputHash": "aacf1e172940d27521f7401a0f3e6bfeb5e76e47daf6671d48b5c68ab39587a2"
+  },
+  "limitations": [
+    "Historical publication/retrieval timestamps are unverified.",
+    "Historical blank-versus-zero cannot be recovered.",
+    "No outcome odds, payouts or final popularity are used as features.",
+    "Dec 5/6 results are not used to fit or select coefficients.",
+    "No claim of profitable betting or calibrated independent second/third-place skills.",
+    "Generated after Dec 5/6; those races can only be shown as explicit retrospective comparisons."
+  ]
+}
