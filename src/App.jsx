@@ -10,6 +10,7 @@ import RaceDayDashboard from './RaceDayDashboard.jsx'
 import RaceCatalogList from './RaceCatalogList.jsx'
 import RaceOverview from './RaceOverview.jsx'
 import GroupWorkspace from './GroupWorkspace.jsx'
+import { mergeRaceStatistics,readRaceStatistics } from './indexStatistics.js'
 import RaceResultsWorkspace from './RaceResultsWorkspace.jsx'
 import DeviceManager, { DeviceGate } from './DeviceManager.jsx'
 import CaptureControls from './CaptureControls.jsx'
@@ -576,8 +577,7 @@ const dataApi = {
     `, [raceKey])
   },
   getAbility(db, raceKey) {
-    const [table] = queryAll(db, "SELECT name FROM sqlite_master WHERE type='table' AND name='race_ability'")
-    return table ? queryAll(db, 'SELECT * FROM race_ability WHERE race_key = ?', [raceKey]) : []
+    return readRaceStatistics(db,raceKey,queryAll)
   },
   getEvaluation(db, raceKey) {
     const rows = queryAll(db, 'SELECT payload FROM race_evaluations WHERE race_key = ?', [raceKey])
@@ -687,7 +687,8 @@ function MainApp({ session, onLogout }) {
   const cloudRace = String(sync.data?.race?.id ?? sync.data?.race?.raceId) === String(raceInfo?.id) && String(sync.data?.race?.raceDate).replaceAll('-', '') === String(raceInfo?.raceDate).replaceAll('-', '') ? sync.data?.race : null
   const analysisRace = useMemo(() => raceInfo ? { ...raceInfo, surface: raceInfo.surface === 'ダ' ? 'ダート' : raceInfo.surface } : null, [raceInfo])
   const analysisHorses = useMemo(() => enrichCloudHorses(horses, cloudRace), [horses, cloudRace])
-  const analysisStatistics = useMemo(() => cloudRace?.statistics?.length ? cloudRace.statistics : db && raceInfo ? dataApi.getAbility(db, raceInfo.id) : [], [cloudRace, db, raceInfo])
+  const localStatistics=useMemo(()=>db&&raceInfo?dataApi.getAbility(db,raceInfo.id):[],[db,raceInfo])
+  const analysisStatistics=useMemo(()=>mergeRaceStatistics(raceInfo?.id,localStatistics,cloudRace?.statistics??[]),[raceInfo,localStatistics,cloudRace])
 
   // 本日の日付・一覧
   const [selectedDate, setSelectedDate] = useState(null)

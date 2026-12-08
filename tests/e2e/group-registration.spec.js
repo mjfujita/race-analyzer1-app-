@@ -191,6 +191,7 @@ test('initial registration lookup failure remains blocked with a reason and reco
 test('manual horse reordering is a draft until explicit registration and survives reload without changing older records',async({page})=>{
  await open(page,'groups-local-order')
  await page.getByRole('button',{name:'グループを登録',exact:true}).click()
+  await expect(page.getByRole('region',{name:'グループの独立登録'})).toContainText('表示中のグループは登録済みです。')
  const first=(await records(page))[0],custom=page.getByRole('table',{name:'グループのカスタマイズ',exact:true})
  await custom.getByRole('button',{name:'3番を上へ',exact:true}).click()
  await expect(page.getByRole('region',{name:'グループの独立登録'})).toContainText('変更は未登録です。')

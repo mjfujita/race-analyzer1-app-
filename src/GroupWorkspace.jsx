@@ -25,6 +25,7 @@ import {summarizeGroupProbabilities} from './groupProbabilities.js'
 import {displayGroups,matchingGroupPreference,fixedGroupBasis,fixedGroups} from './groupDisplay.js'
 import GroupSelectionProbability from './GroupSelectionProbability.jsx'
 import GroupAdjustmentComparison from './GroupAdjustmentComparison.jsx'
+import IndexProbabilityControls from './IndexProbabilityControls.jsx'
 
 const yen = n => `${n.toLocaleString('ja-JP')}円`
 const betLabel = t => `${t.type} ${t.numbers.join(t.type === '3連複' ? '−' : '→')}`
@@ -101,6 +102,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   const [composerSource,setComposerSource] = useState(null)
   const [quickType,setQuickType]=useState('3連単'),[quickChoice,setQuickChoice]=useState(null)
   const [adjustment,setAdjustment]=useState(null)
+  const [probabilityMode,setProbabilityMode]=useState('indices'),[indexPreview,setIndexPreview]=useState(false)
   const composerHeading=useRef(null)
   useEffect(()=>{if(composerSource){composerHeading.current?.focus({preventScroll:true});window.scrollTo({top:0,behavior:'instant'})}},[composerSource])
   const recordsHeading = useRef(null)
@@ -138,7 +140,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     } catch (problem) { return { ...result,error:problem.message } }
   },[race,field,current,fixedBasis,threshold,boundaries,slotChoice,excluded,quoteText,variant,budget,unit,overrides])
   const grouping = analysis.grouping
-  const ace=useAceAssessment({race,horses,statistics,userId,cloudRevision,review,asOf:current?.retrievedAt??null,enabled:Boolean(current)})
+  const ace=useAceAssessment({race,horses,statistics,userId,cloudRevision,review,asOf:current?.retrievedAt??null,enabled:Boolean(current),probabilityMode,indexPreview})
   const quickBasis=JSON.stringify([classificationSnapshot?.id,grouping?.membership,excluded])
   const quickSlots=quickChoice?.basis===quickBasis?quickChoice.slots:[[],[],[]]
   const quickTickets=grouping?formationTickets(grouping,quickSlots,quickType,excluded):[]
@@ -190,7 +192,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     } catch (problem) { setError(problem.message) }
   }
   function startPersonal(initial=null) {
-    if (disabled || loading) return
+    if (disabled || loading || ace.indexModel?.retrospective) return
     setComposerSource(JSON.parse(JSON.stringify({race,field,snapshot:classificationSnapshot,referenceSnapshot:previous ?? null,
       threshold:Number(threshold),boundaries,order:grouping?.order??null,excluded,groupProbabilities,probabilityBoundary:ace.boundary,
       probabilities:{groups:groupProbabilities,asOf:ace.boundary??null,horses:ace.rows.map(h=>({no:h.no,name:h.name,...Object.fromEntries(['win','second','third','top3'].map(k=>[k,h.probabilities?.[k]??null]))}))},...(initial?.type?{initialType:initial.type,initialSlots:initial.slots}:{})})))
@@ -205,6 +207,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   async function registerClassification(){
     setError('')
     try{
+      if(ace.indexModel?.retrospective)throw new Error('事後比較中は登録できません。「事前時点の表示に戻す」で戻してから登録してください。')
       const activeField=field.filter(h=>!h.cancelled)
       const input={race,field:activeField,snapshot:classificationSnapshot,threshold:Number(threshold),boundaries,order:grouping?.order??null,replacesId:registered?.id??null,
         probabilities:{groups:summarizeGroupProbabilities(grouping,ace),asOf:ace.boundary??null,horses:ace.rows.filter(h=>activeField.some(f=>f.no===h.no)).map(h=>({no:h.no,name:h.name,...Object.fromEntries(['win','second','third','top3'].map(k=>[k,h.probabilities?.[k]??null]))}))}}
@@ -234,13 +237,13 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     setHorseDetail({no,asOf:current?.retrievedAt??null})
   }
   const classificationSaved=registrationMatches(registered,classificationSnapshot,grouping)
-  const registrationBlockReason=journal.busy?'登録中です。':
+  const registrationBlockReason=ace.indexModel?.retrospective?'事後比較中です。事前時点の表示へ戻すと登録できます。':journal.busy?'登録中です。':
     !journal.registrationReady?(journal.loading?'登録状態を確認しています。':journal.error?'登録状態を確認できませんでした。「登録状態を再読込」で再試行してください。':'登録状態を確認しています。'):
     data.error?`保存データを確認できません。${data.error}`:
     grouping?.fieldChanged?'出走馬の構成が変わっています。「自動案に戻す」で分類を確認してから更新してください。':
     !grouping?.complete?'全頭のオッズが揃うまで登録できません。':
     classificationSaved?'表示中のグループは登録済みです。区切りを変更するか「自動案に戻す」で更新できます。':''
-  const disabled = busy || Boolean(data.error) || Boolean(analysis.error) || !grouping?.complete || field.some(h => h.cancelled)
+  const disabled = busy || Boolean(data.error) || Boolean(analysis.error) || !grouping?.complete || field.some(h => h.cancelled) || Boolean(ace.indexModel?.retrospective)
   const records = (
     <section className="rca-panel" aria-label="保存したグループ判断"><h2 tabIndex={-1} ref={recordsHeading}>{personalOnly?'私の予想・結果':'私の予想・購入記録'}</h2>{!frozen ? <p className="rca-muted">保存したグループ判断はまだありません。</p> : <>
       <label>保存記録<select className={control} value={frozen.id} onChange={e => setSelectedId(e.target.value)}>{[...(ledger.groupPlans ?? [])].reverse().map(p => <option key={p.id} value={p.id}>{formatRaceTime(p.createdAt)} · {p.decision === 'skip' ? '見送り' : ({ordered:'3連単',swapped:'3連単・入替',trio:'3連複',exacta:'馬単'})[p.variant]} · {p.mode === 'live' ? '締切前記録' : '過去検証'}</option>)}</select></label>
@@ -260,7 +263,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   return <>
     {horseDetail&&<div className="rca-stack" aria-label="グループから開いた馬の詳細">
       <div><button type="button" className="rca-secondary" ref={detailBack} onClick={()=>setHorseDetail(null)}>← グループ・買い目へ戻る</button><p className="rca-muted mt-2">グループ・買い目の入力内容を保持しています。</p></div>
-      <HorseAssessments key={horseDetail.no} {...{race,horses,statistics,userId,cloudRevision,review}} initialHorseNo={horseDetail.no} detail asOf={horseDetail.asOf} />
+      <HorseAssessments key={horseDetail.no} {...{race,horses,statistics,userId,cloudRevision,review,probabilityMode,indexPreview}} initialHorseNo={horseDetail.no} detail asOf={horseDetail.asOf} />
     </div>}
     <div hidden={Boolean(horseDetail)} inert={Boolean(horseDetail)}><div className="rca-stack rca-groups">
     <div className="rca-page-title"><div><h1>{personalOnly||composerSource?'私の予想':'グループ・買い目比較'}</h1><p>{personalOnly||composerSource?'選んだグループと買い目を残し、着順・確定払戻と照合します。':'人気のまとまりと能力を確認し、着順を変えた案を比較します。'}</p></div>{onOpenAbility && <button className="rca-secondary" onClick={onOpenAbility}>能力・適性を詳しく見る</button>}</div>
@@ -269,6 +272,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     {journal.detailsError&&<p role="alert" className="rca-notice">{journal.detailsError}</p>}
     {!personalOnly&&journal.error&&<p role="alert" className="rca-error">{journal.error}</p>}{!personalOnly&&journal.message&&<p role="status" className="rca-notice">{journal.message}</p>}
     {!personalOnly&&!composerSource&&onOpenPersonal&&<div><button className="rca-secondary" onClick={onOpenPersonal}>私の予想を開く</button></div>}
+    {!composerSource&&current&&<IndexProbabilityControls info={ace.indexModel} mode={probabilityMode} onModeChange={value=>{setProbabilityMode(value);setIndexPreview(false);setAdjustment(null)}} onPreviewChange={value=>{setIndexPreview(value);setAdjustment(null)}} groups={groupProbabilities} />}
     {personalOnly&&!composerSource&&<PredictionJournalPanel journal={journal} race={race} field={field} legacy={ledger.groupPlans??[]} cloud={data.cloud} hasComposer={Boolean(composerSource)} onOpenGroups={onOpenGroups} />}
     {personalOnly && !composerSource && <section className="rca-panel"><h2>{personalSaved?'新しい予想を追加':'自分で選んだ買い目を残す'}</h2><p className="rca-muted">まずグループを確認し、券種と買い方を選びます。選択は空欄から始まります。</p>
       {!personalSaved&&<div className="rca-group-cards my-4">{grouping?.groups.map(g=><div className="rca-group-card" key={g.label}><strong>{g.label}</strong><p>{g.horses.filter(h=>!excluded.includes(h.no)).map(h=>`${h.no} ${h.name}`).join(' ／ ') || '候補なし'}</p><GroupProbabilitySummary summary={groupProbabilities.find(s=>s.label===g.label)} /></div>)}</div>}
@@ -290,7 +294,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
       {analysis.error && <p role="alert" className="rca-error">{analysis.error}</p>}
       {grouping&&<>{ace.error&&<p role="alert" className="rca-error">予想指標を表示できません。{ace.error}</p>}
       <div className="rca-group-controls"><label>カードから追加する券種<select className={control} value={quickType} onChange={e=>{setQuickType(e.target.value);setQuickChoice(null);setAdjustment(null)}}>{['馬単','3連単','3連複'].map(type=><option key={type}>{type}</option>)}</select></label></div>
-      <details className="rca-probability-method"><summary>グループの確率はどう計算する？</summary><p>まず全出走馬の推定勝率を計算し、その後で選んだグループに合計します。例：20%・12%・8%の3頭なら、その群の1着確率は40%です。区切りを変えても各馬の勝率は変わりません。</p><p>各馬の基本スコアは出走前IDMを使い、指数関数で正の重みにして全頭の合計が100%になるようにします。条件・市場・校正のモデルは、学習時点と利用条件を満たすものだけ適用します。パドックや調教を表示していても、必ず確率に加点するわけではありません。</p><p>2着・3着は、先に入着した馬を除いた残りの重みで全着順を計算し、各群に合計します。1頭以上が3着以内の確率は、複数頭が入っても1回だけ数えます。これは着順モデルの未校正の試算で、実際の発生確率が検証済みという意味ではありません。</p></details>
+      <details className="rca-probability-method"><summary>グループの確率はどう計算する？</summary><p>まず全出走馬の推定勝率を計算し、その後で選んだグループに合計します。例：20%・12%・8%の3頭なら、その群の1着確率は40%です。区切りを変えても各馬の勝率は変わりません。</p><p>検証指数モデルはIDM・騎手・情報・総合・調教・厩舎・激走の7指数を、過去レースから同時に学習した重みで使います。捕捉率や回収率を勝率として代入する計算ではありません。材料・利用時点が揃わない場合は従来モデルを表示します。従来モデルは出走前IDMを基本とし、条件・市場・校正の補正は学習時点と利用条件を満たすものだけ適用します。パドック等の未検証材料は一律加点しません。</p><p>2着・3着は、先に入着した馬を除いた残りの重みで全着順を計算し、各群に合計します。1頭以上が3着以内の確率は、複数頭が入っても1回だけ数えます。これは着順モデルの未校正の試算で、実際の発生確率が検証済みという意味ではありません。</p></details>
       <div className="rca-group-cards rca-group-prediction-cards">{grouping.groups.map(g=><GroupPredictionCard key={g.label} group={{...g,horses:g.horses.map(h=>({...h,odds:current?.odds?.[h.no]??null}))}} summary={groupProbabilities.find(s=>s.label===g.label)} assessments={ace.rows} returnUsable={ace.current?.id===current?.id} onOpen={openHorse} type={quickType} slots={quickSlots} ticketCount={quickTickets.length} onReview={()=>startPersonal({type:quickType,slots:quickSlots})} disabled={disabled||loading} onToggle={(position,label)=>setQuickChoice({basis:quickBasis,slots:quickSlots.map((slot,i)=>i===position?toggle(slot,label):slot)})} />)}</div>
       {activeAdjustment&&<GroupAdjustmentComparison before={activeAdjustment} grouping={grouping} assessment={ace} excluded={excluded} slots={adjustmentSlots} type={quickType} onReset={()=>setAdjustment(adjustmentInput(adjustmentSlots))} onClose={()=>setAdjustment(null)}/>}
       <section className="rca-card-prediction" aria-label="カードから選択した予想"><h3>予想に追加したグループ</h3><GroupSelectionNumbers grouping={grouping} slots={quickSlots} type={quickType} excluded={excluded} /><GroupSelectionProbability grouping={grouping} assessment={ace} slots={quickSlots} type={quickType} excluded={excluded}/><div className="flex flex-wrap gap-3"><button type="button" className="rca-primary" disabled={disabled||loading||!quickTickets.length} onClick={()=>startPersonal({type:quickType,slots:quickSlots})}>選択した内容で予想を入力</button><button type="button" className="rca-secondary" onClick={()=>setQuickChoice(null)}>選択を解除</button></div></section>

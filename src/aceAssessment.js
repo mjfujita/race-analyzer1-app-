@@ -6,6 +6,7 @@ import {oddsMomentum} from './oddsMomentum.js'
 import {readOddsHistory} from './oddsHistory.js'
 import {decisionCutoff,raceDateISO,validTimestamp,snapshotTiming,formatRaceTime} from './raceTime.js'
 import {calibrateForecast,reviewStack} from './forecastReview.js'
+import {indexProbabilityField} from './indexProbability.js'
 
 const pct=n=>`${(100*n).toFixed(1)}%`
 const signed=n=>n>0?`+${n}`:String(n)
@@ -17,7 +18,7 @@ const knownModel=(model,boundary)=>model&&validTimestamp(boundary)&&[model.gener
   .every(time=>validTimestamp(time)&&Date.parse(time)<=Date.parse(boundary))?model:null
 
 /** Read-only ACE commentary. Uses protected inputs, existing model stack and explicit inference rules. */
-export function buildAceAssessment({race,horses=[],statistics=[],cloud=null,events=[],model=null,runtimeModels=null,review=null,asOf=null,now=Date.now()}={}){
+export function buildAceAssessment({race,horses=[],statistics=[],cloud=null,events=[],model=null,runtimeModels=null,review=null,asOf=null,now=Date.now(),probabilityMode='indices',indexPreview=false,indexAdoptedAt=null}={}){
   const cutoffAt=decisionCutoff(race)
   const boundary=validTimestamp(cutoffAt)?new Date(Math.min(now,Date.parse(cutoffAt),validTimestamp(asOf)?Date.parse(asOf):now)).toISOString():null
   const assessments=assessHorses(race,horses.map(h=>({...h,cancelled:Boolean(h.cancelled||h.scratched)})),statistics,now)
@@ -29,7 +30,9 @@ export function buildAceAssessment({race,horses=[],statistics=[],cloud=null,even
   const safeStatistics=assessments.map(h=>({...stats.get(h.no),horse_no:h.no,idm:h.idm,running_style:safeHorses.find(row=>Number(row.no)===h.no)?.running_style,
     distance_runs:h.records.distance.runs,distance_top3:h.records.distance.topThree,venue_runs:h.records.venue.runs,
     venue_top3:h.records.venue.topThree,course_runs:h.records.course.runs,course_top3:h.records.course.topThree}))
-  const ability=buildAbilityField({race,horses:safeHorses,statistics:safeStatistics,model:knownModel(model,boundary)})
+  const baseline=buildAbilityField({race,horses:safeHorses,statistics:safeStatistics,model:knownModel(model,boundary)})
+  const indexModel=indexProbabilityField({race,horses:safeHorses,statistics:safeStatistics,baseline,boundary,now,enabled:probabilityMode==='indices',preview:indexPreview,adoptedAt:indexAdoptedAt})
+  const ability=indexModel.ability
   const protectedContext=assessmentContext(race,cloud,{beforeCutoff:true,asOf,now})
   const source=protectedContext.source
   const tybs=(cloud?.observations??[]).filter(e=>e.kind==='TYB').map(e=>({...e.payload,retrievedAt:e.payload?.retrievedAt??e.retrievedAt}))
@@ -103,7 +106,7 @@ export function buildAceAssessment({race,horses=[],statistics=[],cloud=null,even
       {key:'recent',label:'近走',known:h.history.runs>0,text:h.pastRuns.length?h.pastRuns.slice(0,3).map(r=>`${r.date} ${r.surface??'区分不明'}${r.distance??'距離不明'}m ${r.rank??'着順不明'}着${r.last3f!==null?`・上がり3F ${r.last3f}秒`:''}`).join(' ／ '):'日付を確認できる過去走なし。'},
       {key:'conditions',label:'今回の距離・コース・馬場',known:h.records.distance.runs>0||goingRuns.length>0,text:[conditionText('近い距離',h.records.distance),conditionText('同場同距離',h.records.course),source?.going?`今回の取得天候は${source.weather??'未取得'}、馬場は${source.going}。${goingKnown.length?`同区分・同馬場の取得近走は${goingRuns.length}走${goingRuns.length?`、3着内${goingRuns.filter(r=>r.rank<=3).length}回`:''}。`:'同馬場の比較材料は未取得。'}`:'今回の馬場状態は締切前情報未取得。'].join(' ')},
       {key:'pace',label:'脚質・展開',known:knownStyles===active.length&&Boolean(ownStyle),text:knownStyles?`脚質取得${knownStyles}/${active.length}頭。逃げ${styleCounts[0]}・先行${styleCounts[1]}・差し${styleCounts[2]}・追込${styleCounts[3]}。${ownStyle?`この馬は${ownStyle}。`:''}${styleCounts[0]+styleCounts[1]>1?'前の馬が競り合う場合と、隊列が落ち着く場合を分けて考えます。':'先手を取れるか、位置取りを確認する必要があります。'}脚質の頭数だけで有利不利を断定しません。当日同場・同区分で能力差と取得時点を確認できる先行レースは${context.evidence.dayBias.races}件です。`:'脚質構成の比較材料未取得。'},
-      {key:'training',label:'調教',known:rawTraining!==null||Boolean(trainingComment),text:rawTraining!==null?`取得調教指数 ${rawTraining}。比較検証のない一律加点は行いません。${trainingComment??''}`:trainingComment??'調教指数・コメント未取得。好調と推測して補いません。'},
+      {key:'training',label:'調教',known:rawTraining!==null||Boolean(trainingComment),text:rawTraining!==null?`取得調教指数 ${rawTraining}。${indexModel.info.active?'全頭の指数を合わせて学習した重みで確率に反映しています。':'比較検証のない一律加点は行いません。'}${trainingComment??''}`:trainingComment??'調教指数・コメント未取得。好調と推測して補いません。'},
       {key:'paddock',label:'パドック・馬体',known:pad.index!==null||pad.weight!==null||pad.comments.length>0,text:[padOrigins?`取得元 ${padOrigins}。`:'',pad.weight===null?'馬体重未取得。':`馬体重${pad.weight}kg${pad.delta===null?'（増減未取得）':`（${signed(pad.delta)}kg）`}。`,pad.index===null?'パドック点未取得。':`JRDBパドック点${pad.index}。`,pad.comments.length?`取得コメント「${pad.comments.join(' ／ ')}」`:'コメント未取得。','数値や文面だけから良否を決めつけず、未検証の確率加算は行いません。'].join(' ')},
       {key:'market',label:'人気・オッズ推移',known:Boolean(pricesUsable&&p),text:odds?`単勝${odds}倍。${move?`比較元から${signed(Number((move.priceChange*100).toFixed(1)))}%、人気${move.previousRank}→${move.currentRank}位。`:'比較できる前時点なし。'}${p?`単勝の期待回収率試算${pct(p.probability*odds)}。`:''}人気だけで着順を固定しません。`:'利用時点までに取得した全頭の新しい単勝オッズなし。人気・妙味の評価は保留。'},
       {key:'connections',label:'枠・斤量・騎手・厩舎',known:frame!==null||carried!==null||Boolean(rider)||Boolean(trainer),text:`枠${frame??'未取得'} ／ 斤量${carried??'未取得'}${carried!==null?'kg':''} ／ 騎手${rider??'未取得'} ／ 厩舎${trainer??'未取得'}。比較実績・乗替わり効果の裏付けがなければ優劣は付けません。`},
@@ -116,7 +119,7 @@ export function buildAceAssessment({race,horses=[],statistics=[],cloud=null,even
       expectedReturn:!held&&p&&odds?p.probability*odds:null,contributions:p?[...(p.contributions??[]),...(p.contextContributions??[])]:[]}
   })
   const leaders=rows.filter(h=>!h.held&&h.rank<=2).sort((a,b)=>a.rank-b.rank||a.no-b.no)
-  return {rows,boundary,cutoffAt,current:pricesUsable?current:null,source,model:ability.model,
+  return {rows,boundary,cutoffAt,current:pricesUsable?current:null,source,model:ability.model,indexModel:indexModel.info,
     outcomes:outcome.outcomes.map(({order,probability})=>({order,probability})),
     appliedFeatures:features,calibrationId:prediction.calibrationId??null,
     summary:leaders.length?`勝ち候補として比較するのは ${leaders.map(h=>`${h.no}番 ${h.name}`).join('、')}。取得した材料の懸念を確認し、着順固定と投資妙味は分けて判断します。`:'全頭の比較材料や過去走が足りず、今回の軸候補は判定保留です。',
