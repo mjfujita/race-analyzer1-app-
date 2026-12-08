@@ -26,6 +26,7 @@ import {displayGroups,matchingGroupPreference,fixedGroupBasis,fixedGroups} from 
 import GroupSelectionProbability from './GroupSelectionProbability.jsx'
 import GroupAdjustmentComparison from './GroupAdjustmentComparison.jsx'
 import IndexProbabilityControls from './IndexProbabilityControls.jsx'
+import FixedTicketRulePanel from './FixedTicketRulePanel.jsx'
 
 const yen = n => `${n.toLocaleString('ja-JP')}円`
 const betLabel = t => `${t.type} ${t.numbers.join(t.type === '3連複' ? '−' : '→')}`
@@ -273,6 +274,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     {!personalOnly&&journal.error&&<p role="alert" className="rca-error">{journal.error}</p>}{!personalOnly&&journal.message&&<p role="status" className="rca-notice">{journal.message}</p>}
     {!personalOnly&&!composerSource&&onOpenPersonal&&<div><button className="rca-secondary" onClick={onOpenPersonal}>私の予想を開く</button></div>}
     {!composerSource&&current&&<IndexProbabilityControls info={ace.indexModel} mode={probabilityMode} onModeChange={value=>{setProbabilityMode(value);setIndexPreview(false);setAdjustment(null)}} onPreviewChange={value=>{setIndexPreview(value);setAdjustment(null)}} groups={groupProbabilities} />}
+    {!personalOnly&&!composerSource&&<FixedTicketRulePanel race={race} field={horses} grouping={grouping} snapshot={current} assessment={ace} excluded={excluded} loading={loading}/>}
     {personalOnly&&!composerSource&&<PredictionJournalPanel journal={journal} race={race} field={field} legacy={ledger.groupPlans??[]} cloud={data.cloud} hasComposer={Boolean(composerSource)} onOpenGroups={onOpenGroups} />}
     {personalOnly && !composerSource && <section className="rca-panel"><h2>{personalSaved?'新しい予想を追加':'自分で選んだ買い目を残す'}</h2><p className="rca-muted">まずグループを確認し、券種と買い方を選びます。選択は空欄から始まります。</p>
       {!personalSaved&&<div className="rca-group-cards my-4">{grouping?.groups.map(g=><div className="rca-group-card" key={g.label}><strong>{g.label}</strong><p>{g.horses.filter(h=>!excluded.includes(h.no)).map(h=>`${h.no} ${h.name}`).join(' ／ ') || '候補なし'}</p><GroupProbabilitySummary summary={groupProbabilities.find(s=>s.label===g.label)} /></div>)}</div>}
