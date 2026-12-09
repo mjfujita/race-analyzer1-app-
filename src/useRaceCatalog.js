@@ -2,12 +2,12 @@ import {useCallback,useEffect,useState} from 'react'
 import {fetchRaceCatalog} from './cloudStore.js'
 
 // Keep the archive independent of dashboard requests cancelled during navigation.
-export function useRaceCatalog(userId) {
+export function useRaceCatalog(userId,enabled=true) {
   const [catalog,setCatalog]=useState({data:null,loading:true,error:null})
   const [revision,setRevision]=useState(0)
   const refreshCatalog=useCallback(()=>setRevision(value=>value+1),[])
   useEffect(()=>{
-    if(!userId)return
+    if(!userId||!enabled)return
     let disposed=false,busy=false,pending=null
     async function refresh(){
       if(disposed||busy||document.hidden)return
@@ -27,6 +27,6 @@ export function useRaceCatalog(userId) {
     document.addEventListener('visibilitychange',refresh)
     globalThis.addEventListener('focus',refresh)
     return()=>{disposed=true;pending?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',refresh);globalThis.removeEventListener('focus',refresh)}
-  },[userId,revision])
+  },[userId,revision,enabled])
   return {catalog,refreshCatalog}
 }

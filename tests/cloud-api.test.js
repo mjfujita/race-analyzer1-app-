@@ -550,3 +550,20 @@ test('catalog retains complete past meetings after rollover without the general 
   assert.equal((await service.getDashboard()).races.length,12)
   assert.deepEqual([...store.files],before)
 })
+
+test('race detail reads accounting columns concurrently and preserves the complete response',async()=>{
+  const {service,store}=setup()
+  await service.ingestBundle(bundle())
+  const before=await service.get(scope),original=store.list,waiting=new Map()
+  let gated=true
+  store.list=async(path,options)=>{
+    if(gated&&/\/ledger\/(?:forecasts|purchases|settlements|groupPlans)$/.test(path))await new Promise(resolve=>waiting.set(path,resolve))
+    return original(path,options)
+  }
+  const result=service.get(scope)
+  await new Promise(resolve=>setImmediate(resolve))
+  const paths=[...waiting.keys()]
+  gated=false;for(const resolve of waiting.values())resolve()
+  assert.equal(paths.length,4)
+  assert.deepEqual(await result,before)
+})
