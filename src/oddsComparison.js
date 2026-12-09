@@ -10,8 +10,10 @@ const ordered=(a,b)=>b.probability-a.probability||a.numbers[0]-b.numbers[0]||a.n
 const sameRace=(a,b)=>String(a?.raceId??a?.id)===String(b.id)&&raceDateISO(a)===raceDateISO(b)
 
 /** Freeze only actual combination prices already available at the selected observation. */
-export function comparisonPrices({race,field,snapshot,observations=[],text='',observedAt='',readAt=new Date().toISOString()}){
+export function comparisonPrices({race,field,snapshot,type='3連単',observations=[],text='',observedAt='',readAt=new Date().toISOString()}){
   if(!validTimestamp(readAt))fail('オッズの読込時刻を確認してください。')
+  if(!['馬単','3連単','3連複'].includes(type))fail('券種を確認してください。')
+  const priceKey=numbers=>ticketKey(type,numbers)
   const quotes=new Map()
   const events=observations.filter(e=>e.kind==='ODDS'&&sameRace(e.payload,race)
     &&validTimestamp(e.retrievedAt)&&validTimestamp(e.payload.observedAt)
@@ -22,17 +24,17 @@ export function comparisonPrices({race,field,snapshot,observations=[],text='',ob
     &&e.payload.priceStatus==='timestamped')
     .sort((a,b)=>Date.parse(a.retrievedAt)-Date.parse(b.retrievedAt))
   for(const e of events){
-    const lines=(e.payload.quotes??[]).filter(q=>q.type==='3連単').map(q=>`${q.type} ${q.numbers?.join('-')} ${q.odds}${q.upper&&q.upper!==q.odds?`-${q.upper}`:''}`).join('\n')
+    const lines=(e.payload.quotes??[]).filter(q=>q.type===type).map(q=>`${q.type} ${q.numbers?.join('-')} ${q.odds}${q.upper&&q.upper!==q.odds?`-${q.upper}`:''}`).join('\n')
     const parsed=parseQuotes(lines,field)
     if(parsed.errors.length)continue
-    for(const q of parsed.quotes)if(q.upper===q.odds&&q.odds<=1e8)quotes.set(key(q.numbers),{numbers:q.numbers,odds:q.odds,observedAt:e.payload.observedAt,retrievedAt:e.retrievedAt,source:'observed',eventId:e.eventId??null})
+    for(const q of parsed.quotes)if(q.upper===q.odds&&q.odds<=1e8)quotes.set(priceKey(q.numbers),{numbers:q.numbers,odds:q.odds,observedAt:e.payload.observedAt,retrievedAt:e.retrievedAt,source:'observed',eventId:e.eventId??null})
   }
   if(text.trim()){
     if(!validTimestamp(observedAt)||Date.parse(observedAt)>Date.parse(readAt)||raceDateISO({raceDate:new Date(Date.parse(observedAt)+9*3600000).toISOString().slice(0,10)})!==raceDateISO(race))fail('価格の観測日時は開催日内・読込時刻以前を指定してください。')
     const parsed=parseQuotes(text,field)
     if(parsed.errors.length)fail(parsed.errors.join(' '))
-    if(parsed.quotes.some(q=>q.type!=='3連単'||q.upper!==q.odds||q.odds>1e8))fail('3連単の組合せと単一の実オッズを入力してください。')
-    for(const q of parsed.quotes)quotes.set(key(q.numbers),{numbers:q.numbers,odds:q.odds,observedAt,retrievedAt:readAt,source:'manual',eventId:null})
+    if(parsed.quotes.some(q=>q.type!==type||q.upper!==q.odds||q.odds>1e8))fail(`${type}の組合せと単一の実オッズを入力してください。`)
+    for(const q of parsed.quotes)quotes.set(priceKey(q.numbers),{numbers:q.numbers,odds:q.odds,observedAt,retrievedAt:readAt,source:'manual',eventId:null})
   }
   return [...quotes.values()]
 }

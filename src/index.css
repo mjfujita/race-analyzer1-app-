@@ -341,7 +341,12 @@ button:disabled { cursor: not-allowed; }
 .rca-odds-changes { margin:20px 0; }
 .rca-index-model-choice { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:14px 0; font-size:.9rem; }
 .rca-index-probabilities > p,.rca-index-probabilities details { margin-top:12px; }
-.rca-index-probabilities h3 { font-weight:700; margin:16px 0 10px; }
+.rca-position-comparison h3 { font-weight:700; margin:16px 0 10px; }
+.rca-return-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin:18px 0; }
+.rca-return-metrics > div { background:#f8fbff; border:1px solid #dce6ef; border-radius:10px; padding:12px; }
+.rca-return-metrics dt { color:#6e839b; font-size:12px; }
+.rca-return-metrics dd { margin-top:5px; font-weight:700; overflow-wrap:anywhere; }
+@media(max-width:640px){.rca-return-metrics { grid-template-columns:1fr 1fr; }}
 .rca-position-guide { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 .rca-position-guide > div { border:1px solid #dce6ef; border-radius:10px; padding:12px; background:#f8fbff; }
 .rca-position-guide h4 { font-weight:700; font-size:.9rem; }
