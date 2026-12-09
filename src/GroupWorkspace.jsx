@@ -1,6 +1,6 @@
 import RegisteredOddsChanges from './RegisteredOddsChanges.jsx'
 import {createGroupRegistration,latestGroupRegistration,readGroupRegistrations,registrationMatches} from './groupRegistration.js'
-import {journalDate} from './predictionJournal.js'
+import {journalDate,latestResult,officialJournalResult,resolvedResult} from './predictionJournal.js'
 import RegisteredGroupSummary from './RegisteredGroupSummary.jsx'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { groupOdds, formationTickets, compareGroupPlans, groupBudget, createGroupPlan, reviewGroupPlan, groupOutcome, groupReceiptVerified } from './groupAnalysis.js'
@@ -27,6 +27,7 @@ import GroupSelectionProbability from './GroupSelectionProbability.jsx'
 import GroupAdjustmentComparison from './GroupAdjustmentComparison.jsx'
 import IndexProbabilityControls from './IndexProbabilityControls.jsx'
 import FixedTicketRulePanel from './FixedTicketRulePanel.jsx'
+import OddsSnapshotComparison from './OddsSnapshotComparison.jsx'
 
 const yen = n => `${n.toLocaleString('ja-JP')}円`
 const betLabel = t => `${t.type} ${t.numbers.join(t.type === '3連複' ? '−' : '→')}`
@@ -164,6 +165,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
   const purchase = frozen ? activePurchases(ledger).find(p => p.forecastId === frozen.id) : null
   const settlement = purchase ? latestSettlement(ledger,purchase.id) : null
   const payouts = (data.cloud?.observations ?? []).filter(e => e.kind === 'HJC' && e.payload?.status === 'published').sort((a,b) => Date.parse(b.retrievedAt)-Date.parse(a.retrievedAt))[0]
+  const comparisonResult=useMemo(()=>resolvedResult(latestResult(journal.data.results,String(race.id)),officialJournalResult(race,data.cloud?.observations)??journal.remote.official?.find(r=>r.raceId===String(race.id))),[race,data.cloud,journal.data.results,journal.remote.official])
   const timing = snapshotTiming(current,race)
 
   async function persist(next,success) {
@@ -298,6 +300,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
       <div className="rca-group-controls"><label>カードから追加する券種<select className={control} value={quickType} onChange={e=>{setQuickType(e.target.value);setQuickChoice(null);setAdjustment(null)}}>{['馬単','3連単','3連複'].map(type=><option key={type}>{type}</option>)}</select></label></div>
       <details className="rca-probability-method"><summary>グループの確率はどう計算する？</summary><p>まず全出走馬の推定勝率を計算し、その後で選んだグループに合計します。例：20%・12%・8%の3頭なら、その群の1着確率は40%です。区切りを変えても各馬の勝率は変わりません。</p><p>検証指数モデルはIDM・騎手・情報・総合・調教・厩舎・激走の7指数を、過去レースから同時に学習した重みで使います。捕捉率や回収率を勝率として代入する計算ではありません。材料・利用時点が揃わない場合は従来モデルを表示します。従来モデルは出走前IDMを基本とし、条件・市場・校正の補正は学習時点と利用条件を満たすものだけ適用します。パドック等の未検証材料は一律加点しません。</p><p>2着・3着は、先に入着した馬を除いた残りの重みで全着順を計算し、各群に合計します。1頭以上が3着以内の確率は、複数頭が入っても1回だけ数えます。これは着順モデルの未校正の試算で、実際の発生確率が検証済みという意味ではありません。</p></details>
       <div className="rca-group-cards rca-group-prediction-cards">{grouping.groups.map(g=><GroupPredictionCard key={g.label} group={{...g,horses:g.horses.map(h=>({...h,odds:current?.odds?.[h.no]??null}))}} summary={groupProbabilities.find(s=>s.label===g.label)} assessments={ace.rows} returnUsable={ace.current?.id===current?.id} onOpen={openHorse} type={quickType} slots={quickSlots} ticketCount={quickTickets.length} onReview={()=>startPersonal({type:quickType,slots:quickSlots})} disabled={disabled||loading} onToggle={(position,label)=>setQuickChoice({basis:quickBasis,slots:quickSlots.map((slot,i)=>i===position?toggle(slot,label):slot)})} />)}</div>
+      <OddsSnapshotComparison userId={userId} race={race} field={horses} grouping={grouping} snapshot={current} assessment={ace} excluded={excluded} loading={loading} observations={data.cloud?.observations??[]} selectedTickets={quickTickets} result={comparisonResult}/>
       {activeAdjustment&&<GroupAdjustmentComparison before={activeAdjustment} grouping={grouping} assessment={ace} excluded={excluded} slots={adjustmentSlots} type={quickType} onReset={()=>setAdjustment(adjustmentInput(adjustmentSlots))} onClose={()=>setAdjustment(null)}/>}
       <section className="rca-card-prediction" aria-label="カードから選択した予想"><h3>予想に追加したグループ</h3><GroupSelectionNumbers grouping={grouping} slots={quickSlots} type={quickType} excluded={excluded} /><GroupSelectionProbability grouping={grouping} assessment={ace} slots={quickSlots} type={quickType} excluded={excluded}/><div className="flex flex-wrap gap-3"><button type="button" className="rca-primary" disabled={disabled||loading||!quickTickets.length} onClick={()=>startPersonal({type:quickType,slots:quickSlots})}>選択した内容で予想を入力</button><button type="button" className="rca-secondary" onClick={()=>setQuickChoice(null)}>選択を解除</button></div></section>
       {!grouping.complete && <p role="alert" className="rca-error">{grouping.fieldChanged?'出走馬の構成が変わっています。固定した所属は変更せず、評価を保留しています。分類を確認して登録を更新してください。':`オッズ未取得：${grouping.missing.join('・')}番。全頭が揃うまで保存を保留します。`}</p>}
