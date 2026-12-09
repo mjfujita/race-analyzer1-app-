@@ -222,3 +222,20 @@ test('the four-menu workspace preserves settings, evidence pages and purchase re
   await expect(page.getByLabel('オッズ下落の想定（%）')).toHaveValue('15')
   expect(errors).toEqual([])
 })
+
+
+test('a same-day cached dashboard renders before its latest API response',async({page})=>{
+  const {handler}=setup(now,async()=> 'no-races')
+  let hold=false,release
+  await connect(page,async(req,res)=>{
+    if(hold&&req.query.dashboard==='1')await new Promise(resolve=>{release=resolve})
+    return handler(req,res)
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading',{name:'本日の開催なし',exact:true})).toBeVisible()
+  hold=true;await page.reload()
+  await expect(page.getByRole('heading',{name:'本日の開催なし',exact:true})).toBeVisible()
+  await expect(page.getByText('保存済みの開催情報を表示しています。最新情報を確認中です。',{exact:true})).toBeVisible()
+  await expect.poll(()=>Boolean(release)).toBe(true);release()
+  await expect(page.getByText('保存済みの開催情報を表示しています。最新情報を確認中です。',{exact:true})).toHaveCount(0)
+})

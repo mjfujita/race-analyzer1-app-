@@ -46,7 +46,7 @@ export default function RaceDayDashboard({ userId, dashboard, placeNames, onNavi
     ...race, saved: forecastStatus(race, userId), cutoff: Date.parse(decisionCutoff(race)),
     post: Date.parse(raceTimestamp(race, race.postTime)), place: race.place ?? placeNames[race.placeCode] ?? '',
   })).sort((a, b) => (a.post || Infinity) - (b.post || Infinity) || a.id.localeCompare(b.id))
-  const next = dashboard.error ? null : races.find(race => race.cutoff > now && Date.parse(race.oddsRetrievedAt) <= now
+  const next = dashboard.error||dashboard.loading ? null : races.find(race => race.cutoff > now && Date.parse(race.oddsRetrievedAt) <= now
     && race.saved === 'none' && !race.review)
   const [filter, setFilter] = useState('すべて')
   const [search, setSearch] = useState('')
@@ -63,10 +63,11 @@ export default function RaceDayDashboard({ userId, dashboard, placeNames, onNavi
     finally { setOpening(null) }
   }
 
-  const loading = dashboard.loading || (!data && !dashboard.error)
+  const loading = !data && (dashboard.loading || !dashboard.error)
   return <div className="space-y-5">
     <header className="rca-page-title"><div><p className="text-sm font-bold text-blue-600">{dateLabel(date)}</p><h1>本日のレース</h1><p>グループで予想を組み立て、各レースの結果と照合する。</p></div><button type="button" className="rca-secondary" onClick={() => onOpenList(date)}>過去開催・PACIレース一覧</button></header>
     {children}
+    {dashboard.loading&&data&&<p role="status" className="rca-notice">保存済みの開催情報を表示しています。最新情報を確認中です。</p>}
     {dashboard.error && <p role="alert" className="rca-error">{dashboard.error} 最後に取得した表示を保持しています。</p>}
     {openError && <p role="alert" className="rca-error">{openError}</p>}
     <dl className="rca-stat-grid">{[

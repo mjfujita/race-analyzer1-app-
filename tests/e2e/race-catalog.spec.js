@@ -259,3 +259,23 @@ test('a failed page module shows recovery while common navigation remains usable
   await page.getByRole('button',{name:'レース情報',exact:true}).click()
   await expect(page.getByRole('region',{name:'レースの進行状況',exact:true})).toBeVisible()
 })
+
+
+test('the archived meeting list survives reload and stays usable while its update is blocked',async({page})=>{
+  const control=await connect(page);control.release()
+  const race=page.getByRole('button',{name:'東京1R 東京の当日レース1のレース情報',exact:true})
+  await expect(race).toBeVisible()
+  let release
+  await page.route('**/api/companion?catalog=1',async route=>{
+    await new Promise(resolve=>{release=resolve})
+    await route.fulfill({status:503,json:{error:{message:'テストの通信失敗'}}})
+  })
+  await page.reload()
+  await page.getByRole('button',{name:'過去開催・PACIレース一覧',exact:true}).click()
+  await expect(race).toBeVisible();await expect(race).toBeEnabled()
+  await expect(page.getByText('保存済みの開催一覧を表示しています。最新情報を確認中です。',{exact:true})).toBeVisible()
+  await expect(page.getByLabel('開催日')).toBeEnabled()
+  await expect.poll(()=>Boolean(release)).toBe(true);release()
+  await expect(page.getByRole('alert')).toContainText('テストの通信失敗')
+  await expect(race).toBeVisible()
+})
