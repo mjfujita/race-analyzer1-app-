@@ -1,17 +1,8 @@
-const FinalForecastPage = lazy(() => import('./FinalForecastPage.jsx'))
-const WinOddsPage = lazy(() => import('./WinOddsPage.jsx'))
-const PacePage = lazy(() => import('./PacePage.jsx'))
-const AbilityPage = lazy(() => import('./AbilityPage.jsx'))
-const OddsReview = lazy(() => import('./OddsReview.jsx'))
-const DataManagement = lazy(() => import('./DataManagement.jsx'))
 import WorkspaceShell, { isRacePage } from './WorkspaceShell.jsx'
-const ReviewWorkspace = lazy(() => import('./ReviewWorkspace.jsx'))
 import RaceDayDashboard from './RaceDayDashboard.jsx'
 import RaceCatalogList from './RaceCatalogList.jsx'
 import RaceOverview from './RaceOverview.jsx'
-const GroupWorkspace = lazy(() => import('./GroupWorkspace.jsx'))
 import { mergeRaceStatistics,readRaceStatistics } from './indexStatistics.js'
-const RaceResultsWorkspace = lazy(() => import('./RaceResultsWorkspace.jsx'))
 import DeviceManager, { DeviceGate } from './DeviceManager.jsx'
 import CaptureControls from './CaptureControls.jsx'
 import { deviceRequest } from './deviceAuth.js'
@@ -28,7 +19,24 @@ import {
 } from 'lucide-react'
 import { supabase } from './supabase'
 import { queryAll } from './lib/query.js'
+const FinalForecastPage = lazy(() => import('./FinalForecastPage.jsx'))
+const WinOddsPage = lazy(() => import('./WinOddsPage.jsx'))
+const PacePage = lazy(() => import('./PacePage.jsx'))
+const AbilityPage = lazy(() => import('./AbilityPage.jsx'))
+const OddsReview = lazy(() => import('./OddsReview.jsx'))
+const DataManagement = lazy(() => import('./DataManagement.jsx'))
+const ReviewWorkspace = lazy(() => import('./ReviewWorkspace.jsx'))
+const GroupWorkspace = lazy(() => import('./GroupWorkspace.jsx'))
+const RaceResultsWorkspace = lazy(() => import('./RaceResultsWorkspace.jsx'))
 const loadDb = async options => (await import('./lib/db.js')).loadDb(options)
+
+class PageLoadBoundary extends React.Component {
+  state={failed:false}
+  static getDerivedStateFromError(){return {failed:true}}
+  render(){
+    return this.state.failed?<section role="alert" className="rca-panel"><h2>画面を読み込めませんでした</h2><p className="rca-muted">通信を確認して、画面を再読み込みしてください。保存済みの記録は保持しています。</p><button type="button" className="rca-secondary" onClick={()=>location.reload()}>画面を再読み込み</button></section>:this.props.children
+  }
+}
 
 const UI_VERSION = 'v0.5'
 const COMMIT_HASH = typeof __COMMIT_HASH__ !== 'undefined' ? __COMMIT_HASH__ : 'dev'
@@ -815,7 +823,7 @@ function MainApp({ session, onLogout }) {
       if (db && dataApi.getEvaluation(db, raceKey)) { loadAsTarget(raceKey, goTab ?? 'results', item); return }
       const metadata = { ...item, id: raceKey }
       const cached=readCloudRace(session.user.id,metadata)
-      const validCache=cached?.race?.horses?.length && String(cached.race.id??cached.race.raceId)===String(raceKey)
+      const validCache=Array.isArray(cached?.race?.horses)&&cached.race.horses.length>0 && String(cached.race.id??cached.race.raceId)===String(raceKey)
         && String(cached.race.raceDate).replaceAll('-','')===String(metadata.raceDate).replaceAll('-','')
       const payload=validCache ? {race:cached.race} : await fetchCloudRace(metadata)
       const received = payload.race ?? (['raceInfo','results'].includes(goTab) ? { ...metadata, horses: [] } : null)
@@ -1670,7 +1678,7 @@ function MainApp({ session, onLogout }) {
   return (
     <WorkspaceShell tab={tab} raceKey={`${raceInfo?.raceDate??''}:${raceInfo?.id??''}`} onNavigate={navigate} onLogout={onLogout} email={session.user.email}
       raceHeader={showRaceHeader ? RaceInfoHeader() : null} footer={<span>UI {UI_VERSION} · {COMMIT_HASH}</span>}>
-          <Suspense fallback={<p role="status" className="rca-notice">画面を読み込んでいます…</p>}>
+          <PageLoadBoundary key={tab}><Suspense fallback={<p role="status" className="rca-notice">画面を読み込んでいます…</p>}>
           {tab === 'today' && <RaceDayDashboard userId={session.user.id} dashboard={dashboard} placeNames={PLACE_NAMES}
             onNavigate={setTab} onOpenRace={(race,goTab) => loadCollectedRace(race, { fromDashboard: true, goTab:goTab??'results' })}
             onOpenReview={openForecastReview}
@@ -1749,7 +1757,7 @@ function MainApp({ session, onLogout }) {
             statistics={analysisStatistics} cloudRevision={sync.revision} onSyncLedger={syncLedgerToCloud} syncedReceipts={receipts}
             onOpenAbility={() => setTab('ability')} onOpenPace={() => setTab('pace')} /></> : <EmptyRace />)}
           {tab === 'horseEvidence' && <section className="rca-panel"><button type="button" className="text-sm text-blue-700 mb-4" onClick={() => setTab('ability')}>← 能力・適性へ戻る</button><h2>{selectedHorse?.no} {selectedHorse?.name} の取得済み過去走</h2><div className="overflow-x-auto"><table className="rca-list-table"><thead><tr>{['日付','条件','馬場','着順'].map(name => <th key={name}>{name}</th>)}</tr></thead><tbody>{(selectedHorse?.pastRuns ?? []).map((run,i) => <tr key={i}><td>{run.date ?? '未取得'}</td><td>{run.dist ?? run.distance ?? '未取得'}</td><td>{run.going ?? '未取得'}</td><td>{run.rank ?? '未取得'}</td></tr>)}</tbody></table></div>{!selectedHorse?.pastRuns?.length && <p className="rca-notice">過去走の取得データはありません。</p>}</section>}
-          </Suspense>
+          </Suspense></PageLoadBoundary>
     </WorkspaceShell>
   )
 }

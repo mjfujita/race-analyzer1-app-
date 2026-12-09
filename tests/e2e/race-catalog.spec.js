@@ -247,3 +247,15 @@ test('a loaded race opens from its owner cache while refresh is blocked, and reu
   await expect(page.getByText(/保存済みの情報を先に表示しています/)).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+
+test('a failed page module shows recovery while common navigation remains usable',async({page})=>{
+  await page.route('**/src/GroupWorkspace.jsx*',route=>route.abort('failed'))
+  const control=await connect(page);control.release()
+  await page.getByRole('button',{name:'東京1R 東京の当日レース1のレース情報',exact:true}).click()
+  await page.getByRole('button',{name:'グループ・買い目',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'画面を読み込めませんでした',exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'画面を再読み込み',exact:true})).toBeEnabled()
+  await page.getByRole('button',{name:'レース情報',exact:true}).click()
+  await expect(page.getByRole('region',{name:'レースの進行状況',exact:true})).toBeVisible()
+})
