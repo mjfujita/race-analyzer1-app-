@@ -346,6 +346,9 @@ button:disabled { cursor: not-allowed; }
 .rca-return-metrics > div { background:#f8fbff; border:1px solid #dce6ef; border-radius:10px; padding:12px; }
 .rca-return-metrics dt { color:#6e839b; font-size:12px; }
 .rca-return-metrics dd { margin-top:5px; font-weight:700; overflow-wrap:anywhere; }
+.rca-inline-return { border-top:1px solid #cbddef; margin-top:18px; padding-top:16px; }
+.rca-inline-return h4 { font-weight:700; margin-bottom:8px; }
+.rca-inline-return details { margin:12px 0; }
 @media(max-width:640px){.rca-return-metrics { grid-template-columns:1fr 1fr; }}
 .rca-position-guide { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
 .rca-position-guide > div { border:1px solid #dce6ef; border-radius:10px; padding:12px; background:#f8fbff; }

@@ -9,6 +9,7 @@ import GroupProbabilitySummary from './GroupProbabilitySummary.jsx'
 import GroupSelectionProbability from './GroupSelectionProbability.jsx'
 import FrozenClassificationComparison from './FrozenClassificationComparison.jsx'
 import {frozenAssessment} from './groupSelectionReview.js'
+import SelectionReturnPreview from './SelectionReturnPreview.jsx'
 
 const control = 'rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm max-w-full'
 const toggle = (list,value) => list.includes(value) ? list.filter(x => x !== value) : [...list,value]
@@ -30,6 +31,7 @@ export default function PersonalGroupComposer({ source, disabled, busy, onSave }
       return {...selection,tickets}
     } catch (problem) { return {...result,error:problem.message} }
   },[grouping,type,method,slots,box,axis,opponents,position,source.excluded])
+  const returnPlan=useMemo(()=>analysis.tickets?.length?{id:'current-composer',createdAt:new Date().toISOString(),race:source.race,field:source.field,snapshot:source.snapshot,grouping,slots:analysis.slots,excluded:source.excluded,type,method,tickets:analysis.tickets,probabilities:source.probabilities}:null,[analysis,source,grouping,type,method])
   const afterPost=Date.now()>=Date.parse(raceTimestamp(source.race,source.race.postTime))
   function groups(title,values,onChange) {
     return <fieldset className="rca-personal-choices"><legend>{title}</legend>{grouping.groups.map(g => <label key={g.label}><input type="checkbox" checked={values.includes(g.label)} onChange={() => {onChange(toggle(values,g.label))}} /><b>{g.label}</b><span>{g.horses.filter(h => !source.excluded.includes(h.no)).map(h => `${h.no} ${h.name}`).join(' ／ ') || '候補なし'}</span></label>)}</fieldset>
@@ -61,7 +63,7 @@ export default function PersonalGroupComposer({ source, disabled, busy, onSave }
       <GroupSelectionNumbers grouping={grouping} slots={analysis.slots} type={type} excluded={source.excluded} box={method==='box'} />
       {analysis.error && <p role="alert" className="rca-error">{analysis.error}</p>}
       <p className="rca-notice" aria-live="polite"><strong>{analysis.tickets?.length??0}点</strong> · 重複する馬・買い目は除外</p>
-      {analysis.slots&&<GroupSelectionProbability grouping={grouping} assessment={assessment} slots={analysis.slots} type={type} excluded={source.excluded}/>}
+      {analysis.slots&&<GroupSelectionProbability grouping={grouping} assessment={assessment} slots={analysis.slots} type={type} excluded={source.excluded}><SelectionReturnPreview plan={returnPlan} snapshot={source.pricingSnapshot??source.snapshot} observations={source.pricingObservations}/></GroupSelectionProbability>}
       {grouping.manual&&<FrozenClassificationComparison plan={{...source,grouping}}/>}
       <details open={Boolean(analysis.tickets?.length)}><summary>買い目を確認（{analysis.tickets?.length??0}点）</summary><div className="overflow-x-auto"><table className="rca-list-table" aria-label="私の予想の買い目"><thead><tr><th>買い目</th></tr></thead><tbody>{analysis.tickets?.map(t=><tr key={t.key}><th scope="row">{label(t)}</th></tr>)}</tbody></table></div></details>
       <label>予想メモ<textarea className={`${control} block w-full mt-2`} rows={3} maxLength={3500} placeholder="例：Bを勝ち候補、Aは2着。人気上位でも勝ち切れないと判断。" value={memo} onChange={e=>setMemo(e.target.value)} /></label>

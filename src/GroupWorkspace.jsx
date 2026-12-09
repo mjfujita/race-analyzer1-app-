@@ -29,6 +29,7 @@ import IndexProbabilityControls from './IndexProbabilityControls.jsx'
 import GroupPositionComparison from './GroupPositionComparison.jsx'
 import OddsSnapshotComparison from './OddsSnapshotComparison.jsx'
 import {journalPlans} from './racePredictionResults.js'
+import SelectionReturnPreview from './SelectionReturnPreview.jsx'
 
 const yen = n => `${n.toLocaleString('ja-JP')}円`
 const betLabel = t => `${t.type} ${t.numbers.join(t.type === '3連複' ? '−' : '→')}`
@@ -203,7 +204,8 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
     if (disabled || loading || ace.indexModel?.retrospective) return
     setComposerSource(JSON.parse(JSON.stringify({race,field,snapshot:classificationSnapshot,referenceSnapshot:previous ?? null,
       threshold:Number(threshold),boundaries,order:grouping?.order??null,excluded,groupProbabilities,probabilityBoundary:ace.boundary,
-      probabilities:{groups:groupProbabilities,asOf:ace.boundary??null,horses:ace.rows.map(h=>({no:h.no,name:h.name,...Object.fromEntries(['win','second','third','top3'].map(k=>[k,h.probabilities?.[k]??null]))}))},...(initial?.type?{initialType:initial.type,initialSlots:initial.slots}:{})})))
+      probabilities:{groups:groupProbabilities,asOf:ace.boundary??null,horses:ace.rows.map(h=>({no:h.no,name:h.name,...Object.fromEntries(['win','second','third','top3'].map(k=>[k,h.probabilities?.[k]??null]))}))},
+      pricingSnapshot:current,pricingObservations:(data.cloud?.observations??[]).filter(e=>e.kind==='ODDS'&&Date.parse(e.retrievedAt)<=Date.parse(current?.retrievedAt)),...(initial?.type?{initialType:initial.type,initialSlots:initial.slots}:{})})))
     setError(''); setMessage('')
   }
   async function savePersonal(plan) {
@@ -309,7 +311,7 @@ function Groups({ userId, race, horses, statistics = [], cloudRevision = 0, onSy
       <div className="rca-group-cards rca-group-prediction-cards">{grouping.groups.map(g=><GroupPredictionCard key={g.label} group={{...g,horses:g.horses.map(h=>({...h,odds:current?.odds?.[h.no]??null}))}} summary={groupProbabilities.find(s=>s.label===g.label)} assessments={ace.rows} returnUsable={ace.current?.id===current?.id} onOpen={openHorse} type={quickType} slots={quickSlots} ticketCount={quickTickets.length} onReview={()=>startPersonal({type:quickType,slots:quickSlots})} disabled={disabled||loading} onToggle={(position,label)=>setQuickChoice({basis:quickBasis,slots:quickSlots.map((slot,i)=>i===position?toggle(slot,label):slot)})} />)}</div>
       <OddsSnapshotComparison {...comparisonProps}/>
       {activeAdjustment&&<GroupAdjustmentComparison before={activeAdjustment} grouping={grouping} assessment={ace} excluded={excluded} slots={adjustmentSlots} type={quickType} onReset={()=>setAdjustment(adjustmentInput(adjustmentSlots))} onClose={()=>setAdjustment(null)}/>}
-      <section className="rca-card-prediction" aria-label="カードから選択した予想"><h3>予想に追加したグループ</h3><GroupSelectionNumbers grouping={grouping} slots={quickSlots} type={quickType} excluded={excluded} /><GroupSelectionProbability grouping={grouping} assessment={ace} slots={quickSlots} type={quickType} excluded={excluded}/><div className="flex flex-wrap gap-3"><button type="button" className="rca-primary" disabled={disabled||loading||!quickTickets.length} onClick={()=>startPersonal({type:quickType,slots:quickSlots})}>選択した内容で予想を入力</button><button type="button" className="rca-secondary" onClick={()=>setQuickChoice(null)}>選択を解除</button></div></section>
+      <section className="rca-card-prediction" aria-label="カードから選択した予想"><h3>予想に追加したグループ</h3><GroupSelectionNumbers grouping={grouping} slots={quickSlots} type={quickType} excluded={excluded} /><GroupSelectionProbability grouping={grouping} assessment={ace} slots={quickSlots} type={quickType} excluded={excluded}><SelectionReturnPreview plan={comparisonDraft} snapshot={current} observations={data.cloud?.observations}/></GroupSelectionProbability><div className="flex flex-wrap gap-3"><button type="button" className="rca-primary" disabled={disabled||loading||!quickTickets.length} onClick={()=>startPersonal({type:quickType,slots:quickSlots})}>選択した内容で予想を入力</button><button type="button" className="rca-secondary" onClick={()=>setQuickChoice(null)}>選択を解除</button></div></section>
       {!grouping.complete && <p role="alert" className="rca-error">{grouping.fieldChanged?'出走馬の構成が変わっています。固定した所属は変更せず、評価を保留しています。分類を確認して登録を更新してください。':`オッズ未取得：${grouping.missing.join('・')}番。全頭が揃うまで保存を保留します。`}</p>}
       <section className="rca-registration-panel" aria-label="グループの独立登録"><h3>結果に使うグループを登録</h3><p>全出走馬の所属を保存します。1〜3着の予想・買い目の登録とは別です。</p>
         {field.some(h=>h.cancelled)&&<p>取消：{field.filter(h=>h.cancelled).map(h=>`${h.no}番 ${h.name}`).join('・')}。取消馬を除く{field.filter(h=>!h.cancelled).length}頭のグループを登録します。</p>}
