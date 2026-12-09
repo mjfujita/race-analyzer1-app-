@@ -18,6 +18,7 @@ import {
   Gauge, Wand2,
 } from 'lucide-react'
 import { supabase } from './supabase'
+import {readListingCache,writeListingCache} from './listingCache.js'
 import { queryAll } from './lib/query.js'
 const FinalForecastPage = lazy(() => import('./FinalForecastPage.jsx'))
 const WinOddsPage = lazy(() => import('./WinOddsPage.jsx'))
@@ -713,7 +714,7 @@ function MainApp({ session, onLogout }) {
   },[needDb])
   const [groupDisplay,setGroupDisplay]=useState(null)
   const updateGroupDisplay=useCallback(value=>setGroupDisplay(previous=>JSON.stringify(previous)===JSON.stringify(value)?previous:value),[])
-  const [dashboard, setDashboard] = useState({ data: null, loading: true, error: null })
+  const [dashboard, setDashboard] = useState(()=>({data:readListingCache(session.user.id,'dashboard'),loading:true,error:null}))
   const [reviewForecastId, setReviewForecastId] = useState('')
   const [initialForecastId, setInitialForecastId] = useState('')
   const dashboardReceipt = dashboard.data?.races.find(item => item.id === raceInfo?.id
@@ -729,7 +730,7 @@ function MainApp({ session, onLogout }) {
       active = true
       try {
         const data = await fetchRaceDashboard(controller.signal)
-        if (!controller.signal.aborted) setDashboard({ data, loading: false, error: null })
+        if (!controller.signal.aborted){writeListingCache(session.user.id,'dashboard',data);setDashboard({data,loading:false,error:null})}
       } catch (error) {
         if (!controller.signal.aborted) setDashboard(previous => ({ ...previous, loading: false, error: error.message }))
       } finally { active = false }
@@ -977,7 +978,7 @@ function MainApp({ session, onLogout }) {
     }
     return (
       <div className="space-y-6 pb-12">
-        <div className="flex flex-wrap items-center gap-3"><button type="button" className="rca-secondary" disabled={catalog.loading} onClick={refreshCatalog}>開催一覧を再取得</button>{catalog.loading&&<p role="status" className="text-sm text-slate-600">最新の開催一覧を確認しています…</p>}</div>
+        <div className="flex flex-wrap items-center gap-3"><button type="button" className="rca-secondary" disabled={catalog.loading} onClick={refreshCatalog}>開催一覧を再取得</button>{catalog.loading&&<p role="status" className="text-sm text-slate-600">{catalog.data?'保存済みの開催一覧を表示しています。最新情報を確認中です。':'最新の開催一覧を確認しています…'}</p>}</div>
         {catalog.error&&<p role="alert" className="rca-error">開催一覧を取得できませんでした。{catalog.error} 表示中のPACI一覧は保存済みの分です。</p>}
         {catalog.data&&!catalog.loading&&!catalog.data.availableRaces.length&&<p role="status" className="rca-notice">同期済みの開催情報がありません。保存済みPACIから開催日を選べます。</p>}
         {(stats || listDates.length > 0) && (

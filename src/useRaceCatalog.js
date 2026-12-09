@@ -1,9 +1,10 @@
 import {useCallback,useEffect,useState} from 'react'
+import {readListingCache,writeListingCache} from './listingCache.js'
 import {fetchRaceCatalog} from './cloudStore.js'
 
 // Keep the archive independent of dashboard requests cancelled during navigation.
 export function useRaceCatalog(userId,enabled=true) {
-  const [catalog,setCatalog]=useState({data:null,loading:true,error:null})
+  const [catalog,setCatalog]=useState(()=>({data:readListingCache(userId,'catalog'),loading:true,error:null}))
   const [revision,setRevision]=useState(0)
   const refreshCatalog=useCallback(()=>setRevision(value=>value+1),[])
   useEffect(()=>{
@@ -17,7 +18,7 @@ export function useRaceCatalog(userId,enabled=true) {
       setCatalog(previous=>({...previous,loading:true,error:null}))
       try{
         const data=await fetchRaceCatalog(controller.signal)
-        if(!disposed)setCatalog({data,loading:false,error:null})
+        if(!disposed){writeListingCache(userId,'catalog',data);setCatalog({data,loading:false,error:null})}
       }catch(error){
         if(!disposed)setCatalog(previous=>({...previous,loading:false,error:controller.signal.aborted?'開催一覧の取得に時間がかかっています。再取得してください。':error.message}))
       }finally{clearTimeout(timeout);busy=false;pending=null}
