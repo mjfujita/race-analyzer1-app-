@@ -1,12 +1,43 @@
 import { ApiError } from './companion.js'
 
-export function createSupabaseObjectStore(client, bucket = 'race-research') {
+export function createSupabaseObjectStore(client, bucket = 'race-research', {maxCacheBytes=32*1024*1024}={}) {
   const storage = client.storage.from(bucket)
+  // Only create-only source paths are cached. Listings, mutable state, missing
+  // objects, user journals and approval/receipt records are always read fresh.
+  const cache=new Map(),pending=new Map()
+  let cacheBytes=0
+  const immutableSource=path=>/^[A-Za-z0-9_-]+\/v1\/(?:races\/\d{8}\/[A-Za-z0-9_-]+\/observations|meta|forecast-review|race-index\/\d{8})\/[A-Za-z0-9_-]+\.json$/.test(path)
+  async function sourceText(path){
+    if(cache.has(path)){
+      const text=cache.get(path);cache.delete(path);cache.set(path,text);return text
+    }
+    if(pending.has(path))return pending.get(path)
+    const promise=(async()=>{
+      const {data,error}=await storage.download(path)
+      if(error){
+        if([404,400].includes(Number(error.status??error.statusCode))&&/not found|does not exist/i.test(error.message??''))return null
+        throw new ApiError(503,'storage_unavailable','保存データを取得できませんでした。')
+      }
+      const text=await data.text()
+      try{JSON.parse(text)}catch{throw new ApiError(409,'record_conflict','保存データの形式を確認できません。')}
+      const size=text.length*2
+      if(size<=Math.min(maxCacheBytes,2*1024*1024)){
+        while(cache.size&&(cacheBytes+size>maxCacheBytes||cache.size>=256)){
+          const key=cache.keys().next().value;cacheBytes-=cache.get(key).length*2;cache.delete(key)
+        }
+        cache.set(path,text);cacheBytes+=size
+      }
+      return text
+    })()
+    pending.set(path,promise)
+    try{return await promise}finally{pending.delete(path)}
+  }
   function ensurePath(path) {
     if (typeof path !== 'string' || !/^[A-Za-z0-9_/-]+(?:\.json)?$/.test(path) || path.includes('..') || path.startsWith('/')) throw new ApiError(400, 'invalid_path', '保存先が不正です。')
   }
   async function get(path) {
     ensurePath(path)
+    if(immutableSource(path)){const text=await sourceText(path);return text===null?null:JSON.parse(text)}
     const { data, error } = await storage.download(path)
     if (error) {
       if ([404, 400].includes(Number(error.status ?? error.statusCode)) && /not found|does not exist/i.test(error.message ?? '')) return null

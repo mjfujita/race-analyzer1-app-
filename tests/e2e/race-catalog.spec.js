@@ -8,7 +8,7 @@ import {memoryStore,request} from '../fixtures/companion.js'
 import {createPrediction,createJournalResult} from '../../src/predictionJournal.js'
 import {createGroupRegistration} from '../../src/groupRegistration.js'
 
-async function connect(page,{stamp='2026-11-23T00:00:00Z',result=false,meetingDate='20261123',beforeOpen}={}){
+async function connect(page,{stamp='2026-11-23T00:00:00Z',result=false,meetingDate='20261123',beforeOpen,startOnHome=false}={}){
   const ownerId='synthetic-catalog-owner',store=memoryStore()
   const auth=createDeviceAuth({store,ownerId,authenticateAccount:async()=>({id:ownerId})})
   const device=createDeviceHandler({auth,createDbUrl:async()=>'/fixture-old-paci.gz'})
@@ -29,17 +29,21 @@ async function connect(page,{stamp='2026-11-23T00:00:00Z',result=false,meetingDa
     CREATE TABLE jrdb_horses (id TEXT); CREATE TABLE jrdb_results (id TEXT);
     CREATE TABLE race_evaluations (race_key TEXT,payload TEXT,evaluator_version TEXT,evaluated_at TEXT); CREATE TABLE race_summaries (race_key TEXT);`)
   const bytes=gzipSync(db.export());db.close()
-  const control={fail:false,empty:false,progressFail:false,detailFail:false,requests:0,release:null}
+  const control={fail:false,empty:false,progressFail:false,detailFail:false,detailRequests:0,holdDetail:false,detailRelease:null,dbRequests:0,requests:0,release:null}
   const ready=new Promise(resolve=>{control.release=resolve})
   await page.clock.setFixedTime(new Date(stamp))
   await page.setViewportSize({width:390,height:844})
   await page.route('**/fixture-bootstrap',route=>route.fulfill({status:200,headers:registered.headers,json:registered.body}))
-  await page.route('**/fixture-old-paci.gz',route=>route.fulfill({status:200,contentType:'application/gzip',body:bytes}))
+  await page.route('**/fixture-old-paci.gz',route=>{control.dbRequests++;return route.fulfill({status:200,contentType:'application/gzip',body:bytes})})
   await page.route('**/api/**',async route=>{
     const req=route.request(),url=new URL(req.url()),headers=await req.allHeaders()
     if(url.searchParams.has('dashboard')){
       // Simulate a dashboard that never completes before the user leaves the home page.
       return route.abort('timedout')
+    }
+    if(url.searchParams.has('raceId')&&!url.searchParams.has('capture')&&!url.searchParams.has('journal')){
+      control.detailRequests++
+      if(control.holdDetail)await new Promise(resolve=>{control.detailRelease=resolve})
     }
     if(url.searchParams.has('raceId')&&!url.searchParams.has('capture')&&control.detailFail)return route.fulfill({status:503,json:{error:{message:'レース情報の取得に失敗しました。'}}})
     if(url.searchParams.has('progress')&&control.progressFail)return route.fulfill({status:503,json:{error:{message:'結果サーバーに接続できません。'}}})
@@ -53,8 +57,10 @@ async function connect(page,{stamp='2026-11-23T00:00:00Z',result=false,meetingDa
     await route.fulfill({status:response.status,headers:response.headers,json:response.body})
   })
   await page.goto('/fixture-bootstrap');await page.goto('/')
-  await page.getByRole('button',{name:'過去開催・PACIレース一覧',exact:true}).click()
-  await expect(page.getByLabel('開催日')).toHaveValue('20261115')
+  if(!startOnHome){
+    await page.getByRole('button',{name:'過去開催・PACIレース一覧',exact:true}).click()
+    await expect(page.getByLabel('開催日')).toHaveValue('20261115')
+  }
   return control
 }
 
@@ -200,4 +206,44 @@ test('yesterday remains selectable after rollover and restores saved predictions
   expect(errors).toEqual([])
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await page.screenshot({path:'.qa/retained-prediction-mobile.png',fullPage:true})
+})
+
+
+test('home defers archive and PACI downloads until the archive is requested',async({page})=>{
+  const control=await connect(page,{startOnHome:true})
+  await expect(page.getByRole('heading',{name:'本日のレース',exact:true})).toBeVisible()
+  expect(control.requests).toBe(0);expect(control.dbRequests).toBe(0)
+  control.release()
+  await page.getByRole('button',{name:'過去開催・PACIレース一覧',exact:true}).click()
+  await expect(page.getByRole('button',{name:'東京1R 東京の当日レース1のレース情報',exact:true})).toBeVisible()
+  await expect.poll(()=>control.dbRequests).toBe(1)
+  expect(control.requests).toBe(1)
+})
+
+test('a loaded race opens from its owner cache while refresh is blocked, and reuses the first response',async({page})=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message))
+  let service,source
+  const control=await connect(page,{beforeOpen:setup=>{service=setup.service;source=setup.races.find(item=>item.race.placeCode==='05'&&item.race.raceNo===1)}});control.release()
+  await page.getByRole('button',{name:'東京1R 東京の当日レース1のレース情報',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'東京1R 東京の当日レース1',exact:true})).toBeVisible()
+  await expect(page.getByRole('button',{name:'保存済みデータと同期',exact:true})).toBeEnabled()
+  expect(control.detailRequests).toBe(1)
+  await page.getByRole('button',{name:'別のレースを選ぶ',exact:true}).click()
+  control.holdDetail=true
+  await page.getByRole('button',{name:'東京1R 東京の当日レース1のレース情報',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'東京1R 東京の当日レース1',exact:true})).toBeVisible()
+  await expect(page.getByText('保存済みの情報を先に表示しています。最新情報を確認中です。',{exact:true})).toBeVisible()
+  await expect.poll(()=>control.detailRequests).toBe(2)
+  await service.ingestBundle({schemaVersion:1,kind:'race-companion-bundle',generatedAt:'2026-11-23T00:00:01Z',status:{state:'ready'},races:[{...source,race:{...source.race,name:'更新されたレース'}}]})
+  control.holdDetail=false;control.detailRelease()
+  await expect(page.getByRole('heading',{name:'東京1R 更新されたレース',exact:true})).toBeVisible()
+  await expect(page.getByText('保存済みの情報を先に表示しています。最新情報を確認中です。',{exact:true})).toHaveCount(0)
+  await page.getByRole('button',{name:'別のレースを選ぶ',exact:true}).click();control.detailFail=true
+  await page.getByRole('button',{name:'東京1R 東京の当日レース1のレース情報',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'東京1R 更新されたレース',exact:true})).toBeVisible()
+  await expect(page.getByText('保存済みの情報を先に表示しています。最新情報の取得に失敗しました。「保存済みデータと同期」で再試行できます。',{exact:true})).toBeVisible()
+  control.detailFail=false
+  await page.getByRole('button',{name:'保存済みデータと同期',exact:true}).click()
+  await expect(page.getByText(/保存済みの情報を先に表示しています/)).toHaveCount(0)
+  expect(errors).toEqual([])
 })

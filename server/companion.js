@@ -365,7 +365,7 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
   }
   async function readLedger(scope) {
     const ledger = emptyLedger(scope), base = `${racePrefix(scope.raceId, scope.raceDate)}/ledger`
-    for (const kind of LEDGER_COLLECTIONS) {
+    await Promise.all(LEDGER_COLLECTIONS.map(async kind => {
       const rows = await list(`${base}/${kind}`, { limit: 500, complete: true })
       const records = await Promise.all(rows.map(row => store.get(row.path)))
       if (records.some(record => !record || record.ownerId !== ownerId || record.scope?.raceId !== scope.raceId || record.scope?.raceDate !== scope.raceDate || record.kind !== kind)) conflict('保存済み記録の範囲が一致しません。')
@@ -379,7 +379,7 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
         if (!ledger[kind]) ledger[kind] = []
         ledger[kind].push(record); ids.add(record.id)
       }
-    }
+    }))
     try { return validateLedger(ledger, scope) } catch { conflict('保存済み記録に競合があります。購入金額は自動集計していません。') }
   }
   async function ingestBundle(input) {
@@ -424,19 +424,21 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
   async function get({ raceId, raceDate } = {}) {
     if (raceId != null) validateRaceKey(raceId, raceDate)
     else if (raceDate != null && (!/^\d{8}$/.test(raceDate) || !raceDateISO({ raceDate }))) invalid('開催日が不正です。')
-    const meta = await latestMeta()
-    const response = { schemaVersion: 1, status: { ...(meta ? { ...meta.status, syncedAt: meta.receivedAt } : { state: 'not_connected' }), pendingCaptureCount: (await pullCommands()).commands.length },
-      models: meta?.models ?? { abilityModel: null, runtimeModel: null }, forecastReview: await latestReview(), availableRaces: await availableRaces(raceDate) }
-    if (!raceId) return response
-    const scope = { userId: ownerId, raceId, raceDate }
-    const rows = await list(`${racePrefix(raceId, raceDate)}/observations`, { limit: MAX_RACE_FILES, complete: true })
-    const records = (await Promise.all(rows.map(row => store.get(row.path)))).sort((a, b) => Date.parse(a?.generatedAt) - Date.parse(b?.generatedAt))
-    for (const record of records) {
-      if (!record || record.ownerId !== ownerId || record.race?.raceId !== raceId || record.race?.raceDate !== raceDate) conflict('観測記録の範囲が一致しません。')
-      validateRaceInput(record.race, ownerId, now())
+    const history=async()=>{
+      const rows=await list(`${racePrefix(raceId,raceDate)}/observations`,{limit:MAX_RACE_FILES,complete:true})
+      const records=(await Promise.all(rows.map(row=>store.get(row.path)))).sort((a,b)=>Date.parse(a?.generatedAt)-Date.parse(b?.generatedAt))
+      for(const record of records){
+        if(!record||record.ownerId!==ownerId||record.race?.raceId!==raceId||record.race?.raceDate!==raceDate)conflict('観測記録の範囲が一致しません。')
+        validateRaceInput(record.race,ownerId,now())
+      }
+      return records
     }
+    const [meta,commands,review,races,records,saved] = await Promise.all([latestMeta(),pullCommands(),latestReview(),availableRaces(raceDate),
+      raceId?history():null,raceId?pullLedger({raceId,raceDate},true):null])
+    const response = { schemaVersion: 1, status: { ...(meta ? { ...meta.status, syncedAt: meta.receivedAt } : { state: 'not_connected' }), pendingCaptureCount: commands.commands.length },
+      models: meta?.models ?? { abilityModel: null, runtimeModel: null }, forecastReview: review, availableRaces: races }
+    if (!raceId) return response
     const latest = records.at(-1)?.race
-    const saved = await pullLedger(scope, true)
     return { ...response, race: latest ? { ...latest.race, id: raceId, raceDate } : null,
       snapshots: uniqueRecords(records.flatMap(record => record.race.snapshots), 'id'),
       observations: uniqueRecords(records.flatMap(record => record.race.observations), 'eventId'),
@@ -520,21 +522,20 @@ export function createCompanionService({ store, ownerId, runtimeValidator, now =
   }
   async function pullLedger({ raceId, raceDate }, includeDecisions = false) {
     validateRaceKey(raceId, raceDate)
-    const base = `${racePrefix(raceId, raceDate)}/ledger/receipts`
-    const rows = await list(base, { limit: 500, complete: true })
-    const receipts = await Promise.all(rows.map(row => store.get(row.path)))
-    if (receipts.some(row => !row || row.ownerId !== ownerId || row.raceId !== raceId || row.raceDate !== raceDate)) conflict('予想の受領記録を確認できません。')
-    const ledger = await readLedger({ userId: ownerId, raceId, raceDate })
+    const readReceipts=async path=>{
+      const rows=await list(path,{limit:500,complete:true})
+      const records=await Promise.all(rows.map(row=>store.get(row.path)))
+      if(records.some(row=>!row||row.ownerId!==ownerId||row.raceId!==raceId||row.raceDate!==raceDate))conflict('予想の受領記録を確認できません。')
+      return records
+    }
+    const base=`${racePrefix(raceId,raceDate)}/ledger`
+    const [receipts,ledger,groups]=await Promise.all([readReceipts(`${base}/receipts`),readLedger({userId:ownerId,raceId,raceDate}),
+      includeDecisions?readReceipts(`${base}/group-receipts`):[]])
     const originalIds = new Set(ledger.forecasts.filter(record => record.kind === 'ace').map(record => record.id))
     // Existing Python workers attest and train original forecasts only. Owner GET may also show decision receipts.
     const visibleReceipts = includeDecisions ? receipts : receipts.filter(receipt => originalIds.has(receipt.forecastId))
     const response = { schemaVersion: 1, ledger, ...(visibleReceipts.length ? { receipts: visibleReceipts } : {}), conflicts: [] }
-    if (includeDecisions) {
-      const rows = await list(`${racePrefix(raceId,raceDate)}/ledger/group-receipts`, { limit:500, complete:true })
-      const groups = await Promise.all(rows.map(row => store.get(row.path)))
-      if (groups.some(r => !r || r.ownerId !== ownerId || r.raceId !== raceId || r.raceDate !== raceDate)) conflict('グループ判断の受領範囲が一致しません。')
-      response.groupReceipts = Object.fromEntries(groups.map(r => [r.planId,r]))
-    }
+    if(includeDecisions)response.groupReceipts=Object.fromEntries(groups.map(r=>[r.planId,r]))
     if (Buffer.byteLength(JSON.stringify(response)) > MAX_BODY_BYTES) throw new ApiError(413, 'too_large', 'このレースの記録は同期上限を超えています。記録は保持しています。')
     return response
   }
