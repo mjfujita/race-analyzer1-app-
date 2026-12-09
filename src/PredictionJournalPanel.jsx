@@ -12,6 +12,7 @@ import FrozenClassificationComparison from './FrozenClassificationComparison.jsx
 import GroupSelectionProbability from './GroupSelectionProbability.jsx'
 import {frozenAssessment} from './groupSelectionReview.js'
 import {useMemo} from 'react'
+import SelectionReturnPreview from './SelectionReturnPreview.jsx'
 const yen=p=>p===null?'未登録':`${p.toLocaleString('ja-JP')}円`
 const control='rounded-lg border border-slate-300 bg-white px-3 py-2 max-w-full'
 
@@ -41,7 +42,7 @@ export default function PredictionJournalPanel({journal,race,field,legacy=[],clo
         <p>確定払戻（100円あたり）：{yen(view.payout)}</p><p className="rca-muted">結果の組み合わせに対して登録された確定払戻です。実際の受取額・回収率ではありません。</p>
         {plan.note&&<p className="whitespace-pre-wrap">{plan.note}</p>}
         <details><summary>保存した買い目・グループ・確率</summary><p>観測 {formatRaceTime(plan.snapshot.observedAt)} ／ 取得 {formatRaceTime(plan.snapshot.retrievedAt)}</p>
-          <GroupSelectionProbability grouping={plan.grouping} assessment={frozen} slots={plan.slots} type={plan.type} excluded={plan.excluded}/>
+          <GroupSelectionProbability grouping={plan.grouping} assessment={frozen} slots={plan.slots} type={plan.type} excluded={plan.excluded}><SelectionReturnPreview plan={plan} snapshot={plan.snapshot} observations={cloud?.observations}/></GroupSelectionProbability>
           {plan.grouping.groups.map(g=><p key={g.label}>{g.label}群（{g.horses.length}頭）：{g.horses.map(h=>`${h.no} ${h.name}`).join(' ／ ')}</p>)}
           {plan.probabilities?.groups.map(g=><GroupProbabilitySummary key={g.label} summary={g}/>)}
           <JournalHorseProbabilities rows={plan.probabilities?.horses} grouping={plan.grouping}/>
